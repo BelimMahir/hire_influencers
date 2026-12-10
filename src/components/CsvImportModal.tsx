@@ -1,12 +1,21 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Download, FileSpreadsheet, Loader2, Upload, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Loader2, Upload, X } from 'lucide-react';
 import { COMPANIES, COMPANY_ORDER, CompanyId, InfluencerInput } from '../types/influencer';
 import { downloadCsvImportTemplate, parseInfluencerCsvText } from '../utils/csvImport';
 import { formatINR } from '../utils/formatters';
 
+export type DatabaseStatus =
+  | 'checking'
+  | 'supabase-server'
+  | 'supabase-browser'
+  | 'error'
+  | 'local-only';
+
 interface CsvImportModalProps {
   isOpen: boolean;
   activeCompany: CompanyId;
+  dbStatus: DatabaseStatus;
+  dbError: string | null;
   onClose: () => void;
   onImport: (records: InfluencerInput[]) => Promise<void>;
 }
@@ -14,6 +23,8 @@ interface CsvImportModalProps {
 export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   isOpen,
   activeCompany,
+  dbStatus,
+  dbError,
   onClose,
   onImport,
 }) => {
@@ -39,6 +50,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   if (!isOpen) return null;
 
   const brand = COMPANIES[companyId];
+  const isSupabaseConnected = dbStatus === 'supabase-server' || dbStatus === 'supabase-browser';
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -109,6 +121,34 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         </div>
 
         <div className="p-6 overflow-y-auto space-y-5">
+          {/* Live Database Connection Banner */}
+          {isSupabaseConnected ? (
+            <div className="p-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 flex items-center gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>
+                <strong>Connected to Supabase Database</strong> — imported rows will sync across all desktops and URLs.
+              </span>
+            </div>
+          ) : dbStatus === 'error' ? (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 flex items-start gap-2.5 text-xs text-rose-800 dark:text-rose-200">
+              <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-semibold">Supabase Database Error</p>
+                <p>{dbError || 'Check that supabase/schema.sql has been run and RLS/grants allow access.'}</p>
+              </div>
+            </div>
+          ) : (
+            <div className="p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-semibold">Local Browser Only — Supabase Not Connected on This URL</p>
+                <p>
+                  Add <code className="font-mono-tabular">VITE_SUPABASE_URL</code> &amp; <code className="font-mono-tabular">VITE_SUPABASE_ANON_KEY</code> in Netlify (or <code className="font-mono-tabular">SUPABASE_URL</code> &amp; <code className="font-mono-tabular">SUPABASE_SERVICE_ROLE_KEY</code> in AI Studio Secrets) and redeploy so CSV rows sync to the shared database.
+                </p>
+              </div>
+            </div>
+          )}
+
           {errorMsg && (
             <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-xs font-medium text-rose-700 dark:text-rose-300">
               {errorMsg}
@@ -251,7 +291,9 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
           >
             {importing && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>
-              Import {parsed.records.length > 0 ? `${parsed.records.length} Rows` : 'CSV'}
+              {parsed.records.length > 0
+                ? `Import ${parsed.records.length} Rows${dbStatus === 'local-only' ? ' (Local Only)' : ''}`
+                : 'Import CSV'}
             </span>
           </button>
         </div>

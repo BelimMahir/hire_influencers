@@ -7,7 +7,7 @@ import {
   ReportsView,
   SettingsView,
 } from './components/CompanyViews';
-import { CsvImportModal } from './components/CsvImportModal';
+import { CsvImportModal, type DatabaseStatus } from './components/CsvImportModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { InfluencerFormModal } from './components/InfluencerFormModal';
 import { InfluencerTable } from './components/InfluencerTable';
@@ -117,6 +117,10 @@ async function apiJson<T>(
       headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
       ...options,
     });
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('application/json')) {
+      return { ok: false, status: res.status, data: null };
+    }
     const data = (await res.json().catch(() => null)) as T | null;
     return { ok: res.ok, status: res.status, data };
   } catch {
@@ -124,8 +128,11 @@ async function apiJson<T>(
   }
 }
 
-function isApiUnavailable(status: number): boolean {
-  return status === 503 || status === 404 || status === 0;
+function isApiUnavailable(res: { status: number; data: unknown }): boolean {
+  if (res.status === 503 || res.status === 0) return true;
+  if (res.data === null || typeof res.data !== 'object') return true;
+  if (res.status === 404 && !('error' in res.data)) return true;
+  return false;
 }
 
 function DashboardShell() {
@@ -143,6 +150,8 @@ function DashboardShell() {
   const [loadingData, setLoadingData] = useState(true);
   const [useRemoteDb, setUseRemoteDb] = useState(false);
   const [useBrowserSupabase, setUseBrowserSupabase] = useState(false);
+  const [dbStatus, setDbStatus] = useState<DatabaseStatus>('checking');
+  const [dbError, setDbError] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -177,6 +186,7 @@ function DashboardShell() {
         const res = await apiJson<{
           configured?: boolean;
           permissionDenied?: boolean;
+          error?: string;
           influencers?: InfluencerRecord[];
           campaigns?: CampaignRecord[];
         }>('/api/data', { cache: 'no-store' });
@@ -186,26 +196,47 @@ function DashboardShell() {
           permissionBlocked = false;
           setUseRemoteDb(true);
           setUseBrowserSupabase(false);
+          setDbStatus('supabase-server');
+          setDbError(null);
           setInfluencers(Array.isArray(res.data.influencers) ? res.data.influencers : []);
           setCampaigns(Array.isArray(res.data.campaigns) ? res.data.campaigns : []);
         } else if (res.status === 403 && res.data?.permissionDenied) {
           permissionBlocked = true;
           setUseRemoteDb(false);
-        } else if (isApiUnavailable(res.status) && browserSupabase) {
+          setUseBrowserSupabase(false);
+          setDbStatus('error');
+          setDbError(res.data.error || 'Supabase table permission required (42501). Run supabase/schema.sql.');
+        } else if (!isApiUnavailable(res) && !res.ok) {
+          permissionBlocked = false;
+          setUseRemoteDb(false);
+          setUseBrowserSupabase(false);
+          setDbStatus('error');
+          setDbError(res.data?.error || `Database error (HTTP ${res.status}).`);
+        } else if (isApiUnavailable(res) && browserSupabase) {
           setUseRemoteDb(false);
           try {
             const direct = await fetchBrowserSupabaseData(browserSupabase);
             if (!active) return;
+            permissionBlocked = false;
             setUseBrowserSupabase(true);
+            setDbStatus('supabase-browser');
+            setDbError(null);
             setInfluencers(direct.influencers);
             setCampaigns(direct.campaigns);
-          } catch {
+          } catch (err) {
+            if (!active) return;
             setUseBrowserSupabase(false);
+            setDbStatus('error');
+            setDbError(
+              err instanceof Error ? err.message : 'Unable to connect to Supabase database.'
+            );
           }
         } else {
           permissionBlocked = false;
           setUseRemoteDb(false);
           setUseBrowserSupabase(false);
+          setDbStatus('local-only');
+          setDbError(null);
         }
       } finally {
         inFlight = false;
@@ -315,19 +346,33 @@ function DashboardShell() {
       );
       if (res.ok && res.data) {
         setUseRemoteDb(true);
+        setDbStatus('supabase-server');
+        setDbError(null);
         const saved = res.data;
         setInfluencers((prev) => prev.map((item) => (item.id === existingId ? saved : item)));
         return;
       }
-      if (!isApiUnavailable(res.status)) {
-        throw new Error(res.data?.error || 'Unable to update influencer in database.');
+      if (!isApiUnavailable(res)) {
+        const msg = res.data?.error || 'Unable to update influencer in database.';
+        setDbStatus('error');
+        setDbError(msg);
+        throw new Error(msg);
       }
 
       if (browserSupabase) {
-        const saved = await updateInfluencerBrowserSupabase(browserSupabase, existingId, clean);
-        setUseBrowserSupabase(true);
-        setInfluencers((prev) => prev.map((item) => (item.id === existingId ? saved : item)));
-        return;
+        try {
+          const saved = await updateInfluencerBrowserSupabase(browserSupabase, existingId, clean);
+          setUseBrowserSupabase(true);
+          setDbStatus('supabase-browser');
+          setDbError(null);
+          setInfluencers((prev) => prev.map((item) => (item.id === existingId ? saved : item)));
+          return;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Unable to update influencer in Supabase.';
+          setDbStatus('error');
+          setDbError(msg);
+          throw err;
+        }
       }
 
       setInfluencers((prev) =>
@@ -348,19 +393,33 @@ function DashboardShell() {
       });
       if (res.ok && res.data) {
         setUseRemoteDb(true);
+        setDbStatus('supabase-server');
+        setDbError(null);
         const created = res.data;
         setInfluencers((prev) => [created, ...prev]);
         return;
       }
-      if (!isApiUnavailable(res.status)) {
-        throw new Error(res.data?.error || 'Unable to save influencer to database.');
+      if (!isApiUnavailable(res)) {
+        const msg = res.data?.error || 'Unable to save influencer to database.';
+        setDbStatus('error');
+        setDbError(msg);
+        throw new Error(msg);
       }
 
       if (browserSupabase) {
-        const created = await createInfluencerBrowserSupabase(browserSupabase, clean);
-        setUseBrowserSupabase(true);
-        setInfluencers((prev) => [created, ...prev]);
-        return;
+        try {
+          const created = await createInfluencerBrowserSupabase(browserSupabase, clean);
+          setUseBrowserSupabase(true);
+          setDbStatus('supabase-browser');
+          setDbError(null);
+          setInfluencers((prev) => [created, ...prev]);
+          return;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Unable to save influencer to Supabase.';
+          setDbStatus('error');
+          setDbError(msg);
+          throw err;
+        }
       }
 
       const created: InfluencerRecord = {
@@ -391,16 +450,27 @@ function DashboardShell() {
 
       if (res.ok && res.data?.records) {
         setUseRemoteDb(true);
+        setDbStatus('supabase-server');
+        setDbError(null);
         imported.push(...res.data.records);
         continue;
       }
 
-      if (isApiUnavailable(res.status)) {
+      if (isApiUnavailable(res)) {
         if (browserSupabase) {
-          const directImported = await bulkImportBrowserSupabase(browserSupabase, sanitized);
-          setUseBrowserSupabase(true);
-          setInfluencers((prev) => [...directImported, ...prev]);
-          return;
+          try {
+            const directImported = await bulkImportBrowserSupabase(browserSupabase, sanitized);
+            setUseBrowserSupabase(true);
+            setDbStatus('supabase-browser');
+            setDbError(null);
+            setInfluencers((prev) => [...directImported, ...prev]);
+            return;
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Unable to import CSV rows to Supabase.';
+            setDbStatus('error');
+            setDbError(msg);
+            throw err;
+          }
         }
 
         const baseNow = Date.now();
@@ -414,11 +484,10 @@ function DashboardShell() {
         return;
       }
 
-      if (res.ok && !res.data) {
-        throw new Error('This app link is outdated — please refresh or republish the app first.');
-      }
-
-      throw new Error(res.data?.error || `Import failed (HTTP ${res.status}). Please try again.`);
+      const msg = res.data?.error || `Import failed (HTTP ${res.status}). Please try again.`;
+      setDbStatus('error');
+      setDbError(msg);
+      throw new Error(msg);
     }
 
     if (imported.length > 0) {
@@ -428,20 +497,34 @@ function DashboardShell() {
 
   const handleDeleteInfluencer = async (record: InfluencerRecord) => {
     const browserSupabase = getBrowserSupabase();
-    const res = await apiJson<{ deleted?: boolean }>(
+    const res = await apiJson<{ deleted?: boolean; error?: string }>(
       `/api/influencers/${encodeURIComponent(record.id)}`,
       { method: 'DELETE' }
     );
     if (res.ok) {
       setUseRemoteDb(true);
+      setDbStatus('supabase-server');
+      setDbError(null);
       setInfluencers((prev) => prev.filter((item) => item.id !== record.id));
       return;
     }
-    if (!isApiUnavailable(res.status)) return;
+    if (!isApiUnavailable(res)) {
+      setDbStatus('error');
+      setDbError(res.data?.error || 'Unable to delete influencer from database.');
+      return;
+    }
 
     if (browserSupabase) {
-      await deleteInfluencerBrowserSupabase(browserSupabase, record.id);
-      setUseBrowserSupabase(true);
+      try {
+        await deleteInfluencerBrowserSupabase(browserSupabase, record.id);
+        setUseBrowserSupabase(true);
+        setDbStatus('supabase-browser');
+        setDbError(null);
+      } catch (err) {
+        setDbStatus('error');
+        setDbError(err instanceof Error ? err.message : 'Unable to delete influencer from Supabase.');
+        return;
+      }
     }
 
     setInfluencers((prev) => prev.filter((item) => item.id !== record.id));
@@ -449,23 +532,37 @@ function DashboardShell() {
 
   const handleQuickStatus = async (record: InfluencerRecord, status: InfluencerStatus) => {
     const browserSupabase = getBrowserSupabase();
-    const res = await apiJson<InfluencerRecord>(
+    const res = await apiJson<InfluencerRecord & { error?: string }>(
       `/api/influencers/${encodeURIComponent(record.id)}`,
       { method: 'PATCH', body: JSON.stringify({ status }) }
     );
     if (res.ok && res.data) {
       setUseRemoteDb(true);
+      setDbStatus('supabase-server');
+      setDbError(null);
       const updated = res.data;
       setInfluencers((prev) => prev.map((item) => (item.id === record.id ? updated : item)));
       return;
     }
-    if (!isApiUnavailable(res.status)) return;
+    if (!isApiUnavailable(res)) {
+      setDbStatus('error');
+      setDbError(res.data?.error || 'Unable to update status in database.');
+      return;
+    }
 
     if (browserSupabase) {
-      const updated = await updateInfluencerBrowserSupabase(browserSupabase, record.id, { status });
-      setUseBrowserSupabase(true);
-      setInfluencers((prev) => prev.map((item) => (item.id === record.id ? updated : item)));
-      return;
+      try {
+        const updated = await updateInfluencerBrowserSupabase(browserSupabase, record.id, { status });
+        setUseBrowserSupabase(true);
+        setDbStatus('supabase-browser');
+        setDbError(null);
+        setInfluencers((prev) => prev.map((item) => (item.id === record.id ? updated : item)));
+        return;
+      } catch (err) {
+        setDbStatus('error');
+        setDbError(err instanceof Error ? err.message : 'Unable to update status in Supabase.');
+        return;
+      }
     }
 
     const now = Date.now();
@@ -478,23 +575,37 @@ function DashboardShell() {
 
   const handleUpdatePayment = async (record: InfluencerRecord, paymentStatus: PaymentStatus) => {
     const browserSupabase = getBrowserSupabase();
-    const res = await apiJson<InfluencerRecord>(
+    const res = await apiJson<InfluencerRecord & { error?: string }>(
       `/api/influencers/${encodeURIComponent(record.id)}`,
       { method: 'PATCH', body: JSON.stringify({ paymentStatus }) }
     );
     if (res.ok && res.data) {
       setUseRemoteDb(true);
+      setDbStatus('supabase-server');
+      setDbError(null);
       const updated = res.data;
       setInfluencers((prev) => prev.map((item) => (item.id === record.id ? updated : item)));
       return;
     }
-    if (!isApiUnavailable(res.status)) return;
+    if (!isApiUnavailable(res)) {
+      setDbStatus('error');
+      setDbError(res.data?.error || 'Unable to update payment status in database.');
+      return;
+    }
 
     if (browserSupabase) {
-      const updated = await updateInfluencerBrowserSupabase(browserSupabase, record.id, { paymentStatus });
-      setUseBrowserSupabase(true);
-      setInfluencers((prev) => prev.map((item) => (item.id === record.id ? updated : item)));
-      return;
+      try {
+        const updated = await updateInfluencerBrowserSupabase(browserSupabase, record.id, { paymentStatus });
+        setUseBrowserSupabase(true);
+        setDbStatus('supabase-browser');
+        setDbError(null);
+        setInfluencers((prev) => prev.map((item) => (item.id === record.id ? updated : item)));
+        return;
+      } catch (err) {
+        setDbStatus('error');
+        setDbError(err instanceof Error ? err.message : 'Unable to update payment in Supabase.');
+        return;
+      }
     }
 
     const now = Date.now();
@@ -519,22 +630,36 @@ function DashboardShell() {
       startDate: input.startDate.slice(0, FIELD_LIMITS.DATE_MAX),
     };
 
-    const res = await apiJson<CampaignRecord>('/api/campaigns', {
+    const res = await apiJson<CampaignRecord & { error?: string }>('/api/campaigns', {
       method: 'POST',
       body: JSON.stringify(cleanInput),
     });
     if (res.ok && res.data) {
       setUseRemoteDb(true);
+      setDbStatus('supabase-server');
+      setDbError(null);
       setCampaigns((prev) => [res.data!, ...prev]);
       return;
     }
-    if (!isApiUnavailable(res.status)) return;
+    if (!isApiUnavailable(res)) {
+      setDbStatus('error');
+      setDbError(res.data?.error || 'Unable to create campaign in database.');
+      return;
+    }
 
     if (browserSupabase) {
-      const created = await createCampaignBrowserSupabase(browserSupabase, cleanInput);
-      setUseBrowserSupabase(true);
-      setCampaigns((prev) => [created, ...prev]);
-      return;
+      try {
+        const created = await createCampaignBrowserSupabase(browserSupabase, cleanInput);
+        setUseBrowserSupabase(true);
+        setDbStatus('supabase-browser');
+        setDbError(null);
+        setCampaigns((prev) => [created, ...prev]);
+        return;
+      } catch (err) {
+        setDbStatus('error');
+        setDbError(err instanceof Error ? err.message : 'Unable to create campaign in Supabase.');
+        return;
+      }
     }
 
     const now = Date.now();
@@ -549,20 +674,34 @@ function DashboardShell() {
 
   const handleDeleteCampaign = async (campaign: CampaignRecord) => {
     const browserSupabase = getBrowserSupabase();
-    const res = await apiJson<{ deleted?: boolean }>(
+    const res = await apiJson<{ deleted?: boolean; error?: string }>(
       `/api/campaigns/${encodeURIComponent(campaign.id)}`,
       { method: 'DELETE' }
     );
     if (res.ok) {
       setUseRemoteDb(true);
+      setDbStatus('supabase-server');
+      setDbError(null);
       setCampaigns((prev) => prev.filter((item) => item.id !== campaign.id));
       return;
     }
-    if (!isApiUnavailable(res.status)) return;
+    if (!isApiUnavailable(res)) {
+      setDbStatus('error');
+      setDbError(res.data?.error || 'Unable to delete campaign from database.');
+      return;
+    }
 
     if (browserSupabase) {
-      await deleteCampaignBrowserSupabase(browserSupabase, campaign.id);
-      setUseBrowserSupabase(true);
+      try {
+        await deleteCampaignBrowserSupabase(browserSupabase, campaign.id);
+        setUseBrowserSupabase(true);
+        setDbStatus('supabase-browser');
+        setDbError(null);
+      } catch (err) {
+        setDbStatus('error');
+        setDbError(err instanceof Error ? err.message : 'Unable to delete campaign from Supabase.');
+        return;
+      }
     }
 
     setCampaigns((prev) => prev.filter((item) => item.id !== campaign.id));
@@ -573,23 +712,37 @@ function DashboardShell() {
     status: CampaignStatus
   ) => {
     const browserSupabase = getBrowserSupabase();
-    const res = await apiJson<CampaignRecord>(
+    const res = await apiJson<CampaignRecord & { error?: string }>(
       `/api/campaigns/${encodeURIComponent(campaign.id)}`,
       { method: 'PATCH', body: JSON.stringify({ status }) }
     );
     if (res.ok && res.data) {
       setUseRemoteDb(true);
+      setDbStatus('supabase-server');
+      setDbError(null);
       const updated = res.data;
       setCampaigns((prev) => prev.map((item) => (item.id === campaign.id ? updated : item)));
       return;
     }
-    if (!isApiUnavailable(res.status)) return;
+    if (!isApiUnavailable(res)) {
+      setDbStatus('error');
+      setDbError(res.data?.error || 'Unable to update campaign in database.');
+      return;
+    }
 
     if (browserSupabase) {
-      const updated = await updateCampaignStatusBrowserSupabase(browserSupabase, campaign.id, status);
-      setUseBrowserSupabase(true);
-      setCampaigns((prev) => prev.map((item) => (item.id === campaign.id ? updated : item)));
-      return;
+      try {
+        const updated = await updateCampaignStatusBrowserSupabase(browserSupabase, campaign.id, status);
+        setUseBrowserSupabase(true);
+        setDbStatus('supabase-browser');
+        setDbError(null);
+        setCampaigns((prev) => prev.map((item) => (item.id === campaign.id ? updated : item)));
+        return;
+      } catch (err) {
+        setDbStatus('error');
+        setDbError(err instanceof Error ? err.message : 'Unable to update campaign in Supabase.');
+        return;
+      }
     }
 
     const now = Date.now();
@@ -602,9 +755,21 @@ function DashboardShell() {
 
   const handleClearAllData = async () => {
     const browserSupabase = getBrowserSupabase();
-    const res = await apiJson('/api/reset', { method: 'DELETE' });
-    if (isApiUnavailable(res.status) && browserSupabase) {
-      await clearAllBrowserSupabase(browserSupabase);
+    const res = await apiJson<{ error?: string }>('/api/reset', { method: 'DELETE' });
+    if (isApiUnavailable(res) && browserSupabase) {
+      try {
+        await clearAllBrowserSupabase(browserSupabase);
+        setDbStatus('supabase-browser');
+        setDbError(null);
+      } catch (err) {
+        setDbStatus('error');
+        setDbError(err instanceof Error ? err.message : 'Unable to erase database records.');
+        return;
+      }
+    } else if (!isApiUnavailable(res) && !res.ok) {
+      setDbStatus('error');
+      setDbError(res.data?.error || 'Unable to erase database records.');
+      return;
     }
     setInfluencers([]);
     setCampaigns([]);
@@ -796,6 +961,8 @@ function DashboardShell() {
               onClearAllData={handleClearAllData}
               themeMode={themeMode}
               onChangeThemeMode={setThemeMode}
+              dbStatus={dbStatus}
+              dbError={dbError}
             />
           )}
         </main>
@@ -816,6 +983,8 @@ function DashboardShell() {
       <CsvImportModal
         isOpen={importModalOpen}
         activeCompany={activeCompany}
+        dbStatus={dbStatus}
+        dbError={dbError}
         onClose={() => setImportModalOpen(false)}
         onImport={handleBulkImportInfluencers}
       />

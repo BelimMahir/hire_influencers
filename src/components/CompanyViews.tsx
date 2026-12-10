@@ -510,6 +510,8 @@ interface SettingsViewProps {
   onClearAllData: () => void;
   themeMode: 'light' | 'dark';
   onChangeThemeMode: (mode: 'light' | 'dark') => void;
+  dbStatus: 'checking' | 'supabase-server' | 'supabase-browser' | 'error' | 'local-only';
+  dbError: string | null;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -518,6 +520,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onClearAllData,
   themeMode,
   onChangeThemeMode,
+  dbStatus,
+  dbError,
 }) => {
   const brand = COMPANIES[activeCompany];
   const [confirmClear, setConfirmClear] = useState(false);
@@ -599,10 +603,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2">
-          <div>
+          <div className="space-y-1">
             <p className="text-sm font-semibold text-slate-900 dark:text-white">Workspace Storage</p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Syncs automatically with your Supabase database when configured, with local backup in your browser.
+              {dbStatus === 'supabase-server' || dbStatus === 'supabase-browser'
+                ? 'Connected to Supabase PostgreSQL — all changes and CSV imports sync across devices.'
+                : dbStatus === 'error'
+                ? `Supabase connection error: ${dbError || 'Check table permissions/schema.'}`
+                : 'Local browser storage only — configure Supabase environment variables so records sync across devices.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">

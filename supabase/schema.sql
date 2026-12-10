@@ -1,4 +1,4 @@
--- Run this SQL in your Supabase Dashboard -> SQL Editor
+-- Run this entire script in Supabase Dashboard -> SQL Editor
 
 create table if not exists public.influencers (
   id text primary key,
@@ -60,7 +60,10 @@ create table if not exists public.campaigns (
 create index if not exists idx_campaigns_company_id on public.campaigns (company_id);
 create index if not exists idx_campaigns_created_at on public.campaigns (created_at desc);
 
--- Run these grants if your Supabase project restricts table access for API roles:
--- grant usage on schema public to anon, authenticated, service_role;
--- grant all on table public.influencers to anon, authenticated, service_role;
--- grant all on table public.campaigns to anon, authenticated, service_role;
+-- Allow Netlify / browser anon key & server key to read and write these workspace tables
+alter table public.influencers disable row level security;
+alter table public.campaigns disable row level security;
+
+grant usage on schema public to anon, authenticated, service_role;
+grant all on table public.influencers to anon, authenticated, service_role;
+grant all on table public.campaigns to anon, authenticated, service_role;
