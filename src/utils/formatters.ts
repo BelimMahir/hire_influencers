@@ -38,6 +38,38 @@ export function getInstagramProfileUrl(handle: string): string {
   return `https://www.instagram.com/${encodeURIComponent(username)}/`;
 }
 
+/**
+ * Expands Excel scientific notation (e.g. "9.2201E+15") into plain full digits
+ * and strips leading Excel text apostrophes while keeping normal text/phone formatting intact.
+ */
+export function formatPlainAccountOrPhone(raw: string | undefined): string {
+  const trimmed = (raw ?? '').trim().replace(/^'+/, '');
+  if (!trimmed) return '';
+  const match = trimmed.match(/^(\d+)(?:\.(\d+))?[eE]\+?(\d+)$/);
+  if (!match) return trimmed;
+
+  const intPart = match[1];
+  const fracPart = match[2] || '';
+  const exp = Number.parseInt(match[3], 10);
+  if (!Number.isFinite(exp) || exp < 0 || exp > 30) return trimmed;
+
+  const digits = `${intPart}${fracPart}`;
+  const decimalPos = intPart.length + exp;
+  if (decimalPos >= digits.length) {
+    return `${digits}${'0'.repeat(decimalPos - digits.length)}`;
+  }
+  return digits.slice(0, decimalPos);
+}
+
+function sanitizeQrUrl(raw: string | undefined): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed.slice(0, 200000);
+  }
+  return trimmed.slice(0, FIELD_LIMITS.URL_MAX);
+}
+
 export function sanitizeInfluencerInput(raw: InfluencerInput): InfluencerInput {
   const trimCut = (val: string | undefined, max: number) => (val ?? '').trim().slice(0, max);
   const safeInt = (val: number, max: number) =>
@@ -48,7 +80,8 @@ export function sanitizeInfluencerInput(raw: InfluencerInput): InfluencerInput {
     name: trimCut(raw.name, FIELD_LIMITS.NAME_MAX) || 'Unnamed Creator',
     category: trimCut(raw.category, FIELD_LIMITS.CATEGORY_MAX) || 'Lifestyle',
     instagramId: normalizeHandle(trimCut(raw.instagramId, FIELD_LIMITS.INSTAGRAM_MAX)),
-    phone: trimCut(raw.phone, FIELD_LIMITS.PHONE_MAX) || '+91 00000 00000',
+    phone:
+      trimCut(formatPlainAccountOrPhone(raw.phone), FIELD_LIMITS.PHONE_MAX) || '+91 00000 00000',
     price: Math.max(0, Math.min(FIELD_LIMITS.PRICE_MAX, Number(raw.price) || 0)),
     reelsCount: safeInt(raw.reelsCount, FIELD_LIMITS.COUNT_MAX),
     postsCount: safeInt(raw.postsCount, FIELD_LIMITS.COUNT_MAX),
@@ -65,9 +98,10 @@ export function sanitizeInfluencerInput(raw: InfluencerInput): InfluencerInput {
     invoice: trimCut(raw.invoice, 120),
     bankName: trimCut(raw.bankName, 120),
     ifscCode: trimCut(raw.ifscCode, 40),
-    accountNumber: trimCut(raw.accountNumber, 60),
+    accountNumber: trimCut(formatPlainAccountOrPhone(raw.accountNumber), 60),
     fullName: trimCut(raw.fullName, 120),
     couponCode: trimCut(raw.couponCode, 60),
+    qrCodeUrl: sanitizeQrUrl(raw.qrCodeUrl),
   };
 }
 
@@ -113,7 +147,7 @@ export function exportInfluencersToCSV(records: InfluencerRecord[], companyLabel
     r.category,
     r.instagramId,
     r.followers || '',
-    r.phone,
+    formatPlainAccountOrPhone(r.phone),
     r.price,
     r.reelsCount,
     r.postsCount,
@@ -128,7 +162,7 @@ export function exportInfluencersToCSV(records: InfluencerRecord[], companyLabel
     r.invoice || '',
     r.bankName || '',
     r.ifscCode || '',
-    r.accountNumber || '',
+    formatPlainAccountOrPhone(r.accountNumber),
     r.fullName || '',
     r.couponCode || '',
     r.notes,

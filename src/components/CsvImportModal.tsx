@@ -44,7 +44,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   }, [isOpen, activeCompany]);
 
   const parsed = useMemo(() => {
-    if (!rawText.trim()) return { records: [], skippedRows: 0 };
+    if (!rawText.trim()) return { records: [], skippedRows: 0, scientificNotationCount: 0 };
     return parseInfluencerCsvText(rawText, companyId);
   }, [rawText, companyId]);
 
@@ -245,44 +245,54 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
 
           {/* Live Preview */}
           {parsed.records.length > 0 && (
-            <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
-              <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between text-xs">
-                <span className="font-semibold text-slate-800 dark:text-slate-100">
-                  Ready to import {parsed.records.length} influencer{parsed.records.length === 1 ? '' : 's'} into {brand.name}
-                </span>
-                {parsed.skippedRows > 0 && (
-                  <span className="text-amber-700 dark:text-amber-400">
-                    {parsed.skippedRows} empty row(s) skipped
+            <div className="space-y-3">
+              {parsed.scientificNotationCount > 0 && (
+                <div className="p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <span>
+                    {parsed.scientificNotationCount} row(s) had Excel scientific format (like <code className="font-mono-tabular">9.2201E+15</code>) and were expanded to full digits. To keep exact trailing digits from Excel, format the Account Number column as <strong>Text</strong> (or paste directly from Google Sheets) before exporting CSV.
                   </span>
-                )}
-              </div>
-              <div className="overflow-x-auto max-h-48">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                      <th className="py-2 px-3">Influencer</th>
-                      <th className="py-2 px-3">Instagram</th>
-                      <th className="py-2 px-3">Campaign</th>
-                      <th className="py-2 px-3 text-right">Deal</th>
-                      <th className="py-2 px-3">Payment</th>
-                      <th className="py-2 px-3">Coupon / Bank</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {parsed.records.slice(0, 8).map((rec, idx) => (
-                      <tr key={idx}>
-                        <td className="py-2 px-3 font-medium text-slate-900 dark:text-slate-100">{rec.name}</td>
-                        <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{rec.instagramId}</td>
-                        <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{rec.campaignName || '—'}</td>
-                        <td className="py-2 px-3 text-right font-mono-tabular text-slate-900 dark:text-white">{formatINR(rec.price)}</td>
-                        <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{rec.paymentStatus}</td>
-                        <td className="py-2 px-3 text-slate-500 dark:text-slate-400">
-                          {[rec.couponCode, rec.bankName].filter(Boolean).join(' · ') || '—'}
-                        </td>
+                </div>
+              )}
+              <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
+                <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-800 dark:text-slate-100">
+                    Ready to import {parsed.records.length} influencer{parsed.records.length === 1 ? '' : 's'} into {brand.name}
+                  </span>
+                  {parsed.skippedRows > 0 && (
+                    <span className="text-amber-700 dark:text-amber-400">
+                      {parsed.skippedRows} empty row(s) skipped
+                    </span>
+                  )}
+                </div>
+                <div className="overflow-x-auto max-h-48">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                        <th className="py-2 px-3">Influencer</th>
+                        <th className="py-2 px-3">Instagram</th>
+                        <th className="py-2 px-3">Campaign</th>
+                        <th className="py-2 px-3 text-right">Deal</th>
+                        <th className="py-2 px-3">Payment</th>
+                        <th className="py-2 px-3">Invoice</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {parsed.records.slice(0, 8).map((rec, idx) => (
+                        <tr key={idx}>
+                          <td className="py-2 px-3 font-medium text-slate-900 dark:text-slate-100">{rec.name}</td>
+                          <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{rec.instagramId}</td>
+                          <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{rec.campaignName || '—'}</td>
+                          <td className="py-2 px-3 text-right font-mono-tabular text-slate-900 dark:text-white">{formatINR(rec.price)}</td>
+                          <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{rec.paymentStatus}</td>
+                          <td className="py-2 px-3 font-mono-tabular text-slate-500 dark:text-slate-400">
+                            {rec.invoice || '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           )}

@@ -104,6 +104,16 @@ function cleanSafeUrl(value: unknown, max = 500): string {
   return '';
 }
 
+function cleanQrValue(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const str = value.replace(/\u0000/g, '').trim();
+  if (!str) return '';
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(str)) {
+    return str.slice(0, 200000);
+  }
+  return cleanSafeUrl(str, 500);
+}
+
 function cleanNumber(value: unknown, min: number, max: number, fallback = 0): number {
   const num = Number(value);
   if (!Number.isFinite(num)) return fallback;
@@ -140,6 +150,7 @@ interface InfluencerDbRow {
   account_number?: string;
   full_name?: string;
   coupon_code?: string;
+  qr_code_url?: string;
   created_at: number;
   updated_at: number;
 }
@@ -183,6 +194,7 @@ function toInfluencerApi(row: InfluencerDbRow) {
     accountNumber: row.account_number || '',
     fullName: row.full_name || '',
     couponCode: row.coupon_code || '',
+    qrCodeUrl: row.qr_code_url || '',
     createdAt: Number(row.created_at) || Date.now(),
     updatedAt: Number(row.updated_at) || Date.now(),
   };
@@ -246,6 +258,7 @@ function buildInfluencerRow(
     account_number: cleanStr(body.accountNumber, 60),
     full_name: cleanStr(body.fullName, 120),
     coupon_code: cleanStr(body.couponCode, 60),
+    qr_code_url: cleanQrValue(body.qrCodeUrl),
     created_at: createdAt,
     updated_at: updatedAt,
   };
@@ -286,6 +299,149 @@ let loggedPermissionError = false;
 
 async function startServer() {
   const app = express();
+
+  const VIDEO_BUCKET = 'influencer-videos';
+  const ALLOWED_VIDEO_MIME = new Set([
+    'video/mp4',
+    'video/webm',
+    'video/quicktime',
+    'video/x-msvideo',
+    'video/x-matroska',
+    'video/mpeg',
+  ]);
+
+  app.post(
+    '/api/videos/upload',
+    express.raw({ type: ['video/*', 'application/octet-stream'], limit: '52mb' }),
+    async (req: Request, res: Response) => {
+      const supabase = getSupabase();
+      if (!supabase) {
+        return res.status(503).json({ configured: false, error: 'Database not configured' });
+      }
+
+      const bodyBuffer = Buffer.isBuffer(req.body) ? req.body : null;
+      if (!bodyBuffer || bodyBuffer.length === 0) {
+        return res.status(400).json({ error: 'Please select a video file to upload.' });
+      }
+      if (bodyBuffer.length > 50 * 1024 * 1024) {
+        return res.status(413).json({ error: 'Video file must be 50 MB or smaller.' });
+      }
+
+      const rawCompany = cleanStr(req.query.companyId, 40, 'ai-clap-studio');
+      const companyId = ALLOWED_COMPANIES.has(rawCompany) ? rawCompany : 'ai-clap-studio';
+      const rawRecordId = cleanStr(req.query.recordId, 80).replace(/[^a-zA-Z0-9_-]/g, '');
+      const rawName = cleanStr(req.query.fileName, 120, 'video.mp4');
+      const extMatch = rawName.toLowerCase().match(/\.([a-z0-9]{2,5})$/);
+      const ext = extMatch && ['mp4', 'mov', 'webm', 'avi', 'mkv', 'mpeg', 'm4v'].includes(extMatch[1])
+        ? extMatch[1]
+        : 'mp4';
+
+      const headerType = cleanStr(req.headers['content-type'], 80).split(';')[0].trim().toLowerCase();
+      const contentType = ALLOWED_VIDEO_MIME.has(headerType) ? headerType : 'video/mp4';
+
+      const objectPath = `${companyId}/${rawRecordId || createId('vid')}-${Date.now()}.${ext}`;
+
+      try {
+        let uploadRes = await supabase.storage
+          .from(VIDEO_BUCKET)
+          .upload(objectPath, bodyBuffer, { contentType, upsert: true });
+
+        if (uploadRes.error && /bucket.*not found/i.test(uploadRes.error.message || '')) {
+          await supabase.storage.createBucket(VIDEO_BUCKET, {
+            public: true,
+            fileSizeLimit: 52428800,
+          });
+          uploadRes = await supabase.storage
+            .from(VIDEO_BUCKET)
+            .upload(objectPath, bodyBuffer, { contentType, upsert: true });
+        }
+
+        if (uploadRes.error) {
+          console.error('Supabase storage upload error:', uploadRes.error);
+          return res.status(500).json({
+            error: uploadRes.error.message || 'Unable to upload video to Supabase Storage.',
+          });
+        }
+
+        const { data: pub } = supabase.storage.from(VIDEO_BUCKET).getPublicUrl(objectPath);
+        return res.status(201).json({ url: pub.publicUrl, path: objectPath });
+      } catch (err) {
+        console.error('Video upload failed:', err);
+        return res.status(500).json({ error: 'Unable to upload video to Supabase Storage.' });
+      }
+    }
+  );
+
+  const QR_BUCKET = 'payment-qr-codes';
+  const ALLOWED_QR_MIME = new Set([
+    'image/png',
+    'image/jpeg',
+    'image/jpg',
+    'image/webp',
+    'image/gif',
+  ]);
+
+  app.post(
+    '/api/qr/upload',
+    express.raw({ type: ['image/*', 'application/octet-stream'], limit: '11mb' }),
+    async (req: Request, res: Response) => {
+      const supabase = getSupabase();
+      if (!supabase) {
+        return res.status(503).json({ configured: false, error: 'Database not configured' });
+      }
+
+      const bodyBuffer = Buffer.isBuffer(req.body) ? req.body : null;
+      if (!bodyBuffer || bodyBuffer.length === 0) {
+        return res.status(400).json({ error: 'Please select a QR code image to upload.' });
+      }
+      if (bodyBuffer.length > 10 * 1024 * 1024) {
+        return res.status(413).json({ error: 'QR code image must be 10 MB or smaller.' });
+      }
+
+      const rawCompany = cleanStr(req.query.companyId, 40, 'ai-clap-studio');
+      const companyId = ALLOWED_COMPANIES.has(rawCompany) ? rawCompany : 'ai-clap-studio';
+      const rawRecordId = cleanStr(req.query.recordId, 80).replace(/[^a-zA-Z0-9_-]/g, '');
+      const rawName = cleanStr(req.query.fileName, 120, 'qr.png');
+      const extMatch = rawName.toLowerCase().match(/\.([a-z0-9]{2,5})$/);
+      const ext = extMatch && ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(extMatch[1])
+        ? extMatch[1]
+        : 'png';
+
+      const headerType = cleanStr(req.headers['content-type'], 80).split(';')[0].trim().toLowerCase();
+      const contentType = ALLOWED_QR_MIME.has(headerType) ? headerType : 'image/png';
+      const objectPath = `${companyId}/${rawRecordId || createId('qr')}-${Date.now()}.${ext}`;
+
+      try {
+        let uploadRes = await supabase.storage
+          .from(QR_BUCKET)
+          .upload(objectPath, bodyBuffer, { contentType, upsert: true });
+
+        if (uploadRes.error && /bucket.*not found/i.test(uploadRes.error.message || '')) {
+          await supabase.storage.createBucket(QR_BUCKET, {
+            public: true,
+            fileSizeLimit: 10485760,
+          });
+          uploadRes = await supabase.storage
+            .from(QR_BUCKET)
+            .upload(objectPath, bodyBuffer, { contentType, upsert: true });
+        }
+
+        if (uploadRes.error) {
+          console.error('Supabase QR upload error:', uploadRes.error);
+          return res.status(500).json({
+            error: uploadRes.error.message || 'Unable to upload QR code image.',
+          });
+        }
+
+        const { data: pub } = supabase.storage.from(QR_BUCKET).getPublicUrl(objectPath);
+        return res.status(201).json({ url: pub.publicUrl, path: objectPath });
+      } catch (err) {
+        console.error('QR upload failed:', err);
+        return res.status(500).json({ error: 'Unable to upload QR code image.' });
+      }
+    }
+  );
+
   app.use(express.json({ limit: '10mb' }));
   app.use((err: unknown, _req: Request, res: Response, next: (e?: unknown) => void) => {
     if (err && typeof err === 'object' && 'status' in err) {
@@ -488,6 +644,7 @@ async function startServer() {
     if (body.accountNumber !== undefined) updates.account_number = cleanStr(body.accountNumber, 60);
     if (body.fullName !== undefined) updates.full_name = cleanStr(body.fullName, 120);
     if (body.couponCode !== undefined) updates.coupon_code = cleanStr(body.couponCode, 60);
+    if (body.qrCodeUrl !== undefined) updates.qr_code_url = cleanQrValue(body.qrCodeUrl);
 
     try {
       let { data, error } = await supabase
@@ -510,6 +667,7 @@ async function startServer() {
           'account_number',
           'full_name',
           'coupon_code',
+          'qr_code_url',
         ]) {
           delete coreUpdates[col];
         }

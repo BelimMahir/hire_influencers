@@ -37,6 +37,7 @@ interface InfluencerDbRow {
   account_number?: string;
   full_name?: string;
   coupon_code?: string;
+  qr_code_url?: string;
   created_at: number;
   updated_at: number;
 }
@@ -147,6 +148,7 @@ function toInfluencerRecord(row: InfluencerDbRow): InfluencerRecord {
     accountNumber: row.account_number || '',
     fullName: row.full_name || '',
     couponCode: row.coupon_code || '',
+    qrCodeUrl: row.qr_code_url || '',
     createdAt: Number(row.created_at) || Date.now(),
     updatedAt: Number(row.updated_at) || Date.now(),
   };
@@ -194,6 +196,7 @@ function buildRow(input: InfluencerInput, id: string, createdAt: number, updated
     account_number: clean.accountNumber || '',
     full_name: clean.fullName || '',
     coupon_code: clean.couponCode || '',
+    qr_code_url: clean.qrCodeUrl || '',
     created_at: createdAt,
     updated_at: updatedAt,
   };
@@ -318,6 +321,7 @@ export async function updateInfluencerBrowserSupabase(
   if (patch.accountNumber !== undefined) updates.account_number = patch.accountNumber;
   if (patch.fullName !== undefined) updates.full_name = patch.fullName;
   if (patch.couponCode !== undefined) updates.coupon_code = patch.couponCode;
+  if (patch.qrCodeUrl !== undefined) updates.qr_code_url = patch.qrCodeUrl;
 
   let { data, error } = await client
     .from('influencers')
@@ -338,6 +342,7 @@ export async function updateInfluencerBrowserSupabase(
       'account_number',
       'full_name',
       'coupon_code',
+      'qr_code_url',
     ]) {
       delete core[col];
     }
@@ -413,3 +418,115 @@ export async function clearAllBrowserSupabase(client: SupabaseClient): Promise<v
     throw new Error((r1.error || r2.error)?.message || 'Unable to erase database records.');
   }
 }
+
+export async function uploadVideoBrowserSupabase(
+  client: SupabaseClient,
+  file: File,
+  companyId: string,
+  recordId?: string
+): Promise<{ url: string; path: string }> {
+  const maxBytes = 50 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    throw new Error('Video file must be 50 MB or smaller.');
+  }
+  const extMatch = file.name.toLowerCase().match(/\.([a-z0-9]{2,5})$/);
+  const ext = extMatch && ['mp4', 'mov', 'webm', 'avi', 'mkv', 'mpeg', 'm4v'].includes(extMatch[1])
+    ? extMatch[1]
+    : 'mp4';
+  const safeRecordId = (recordId || createId('vid')).replace(/[^a-zA-Z0-9_-]/g, '');
+  const objectPath = `${companyId}/${safeRecordId}-${Date.now()}.${ext}`;
+
+  const { error } = await client.storage
+    .from('influencer-videos')
+    .upload(objectPath, file, {
+      contentType: file.type || 'video/mp4',
+      upsert: true,
+    });
+
+  if (error) {
+    if (/bucket.*not found|row-level security|42501|permission/i.test(error.message || '')) {
+      throw new Error(
+        'Supabase Storage bucket/permission missing. Run the latest supabase/schema.sql in Supabase SQL Editor.'
+      );
+    }
+    throw new Error(error.message || 'Unable to upload video to Supabase Storage.');
+  }
+
+  const { data } = client.storage.from('influencer-videos').getPublicUrl(objectPath);
+  return { url: data.publicUrl, path: objectPath };
+}
+
+export async function compressQrImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read QR code image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid QR code image format.'));
+      img.onload = () => {
+        const maxSide = 480;
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const width = Math.max(1, Math.round((img.width || 300) * scale));
+        const height = Math.max(1, Math.round((img.height || 300) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Unable to process QR code image.'));
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const webpUrl = canvas.toDataURL('image/webp', 0.85);
+        if (webpUrl.length <= 180000) {
+          resolve(webpUrl);
+          return;
+        }
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function uploadQrBrowserSupabase(
+  client: SupabaseClient,
+  file: File,
+  companyId: string,
+  recordId?: string
+): Promise<{ url: string; path: string }> {
+  const maxBytes = 10 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    throw new Error('QR code image must be 10 MB or smaller.');
+  }
+  const extMatch = file.name.toLowerCase().match(/\.([a-z0-9]{2,5})$/);
+  const ext = extMatch && ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(extMatch[1])
+    ? extMatch[1]
+    : 'png';
+  const safeRecordId = (recordId || createId('qr')).replace(/[^a-zA-Z0-9_-]/g, '');
+  const objectPath = `${companyId}/${safeRecordId}-${Date.now()}.${ext}`;
+
+  const { error } = await client.storage
+    .from('payment-qr-codes')
+    .upload(objectPath, file, {
+      contentType: file.type || 'image/png',
+      upsert: true,
+    });
+
+  if (error) {
+    if (/bucket.*not found|row-level security|42501|permission/i.test(error.message || '')) {
+      // Fallback to compact embedded image if storage bucket hasn't been created yet
+      const compactUrl = await compressQrImageToDataUrl(file);
+      return { url: compactUrl, path: '' };
+    }
+    throw new Error(error.message || 'Unable to upload QR code image.');
+  }
+
+  const { data } = client.storage.from('payment-qr-codes').getPublicUrl(objectPath);
+  return { url: data.publicUrl, path: objectPath };
+}
+
+

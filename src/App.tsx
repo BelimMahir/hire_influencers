@@ -16,6 +16,7 @@ import { Sidebar } from './components/Sidebar';
 import {
   bulkImportBrowserSupabase,
   clearAllBrowserSupabase,
+  compressQrImageToDataUrl,
   createCampaignBrowserSupabase,
   createInfluencerBrowserSupabase,
   deleteCampaignBrowserSupabase,
@@ -24,6 +25,8 @@ import {
   getBrowserSupabase,
   updateCampaignStatusBrowserSupabase,
   updateInfluencerBrowserSupabase,
+  uploadQrBrowserSupabase,
+  uploadVideoBrowserSupabase,
 } from './lib/supabaseClient';
 import {
   COMPANIES,
@@ -309,20 +312,6 @@ function DashboardShell() {
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
   }, [useRemoteDb, useBrowserSupabase]);
-
-  const countsByCompany = useMemo(() => {
-    const counts: Record<CompanyId, number> = {
-      'ai-clap-studio': 0,
-      'cfo-yantra': 0,
-      'talent-paw': 0,
-    };
-    for (const item of influencers) {
-      if (counts[item.companyId] !== undefined) {
-        counts[item.companyId] += 1;
-      }
-    }
-    return counts;
-  }, [influencers]);
 
   const companyInfluencers = useMemo(
     () => influencers.filter((i) => i.companyId === activeCompany),
@@ -782,6 +771,229 @@ function DashboardShell() {
     }
   };
 
+  const handleUploadVideoFile = async (
+    file: File,
+    companyId: CompanyId,
+    recordId?: string
+  ): Promise<string> => {
+    if (file.size > 50 * 1024 * 1024) {
+      throw new Error('Video file must be 50 MB or smaller.');
+    }
+
+    const browserSupabase = getBrowserSupabase();
+    let uploadedUrl = '';
+
+    // Try Express server upload first if server DB is active (or not yet known to be static)
+    if (!useBrowserSupabase) {
+      try {
+        const params = new URLSearchParams({
+          companyId,
+          fileName: file.name,
+        });
+        if (recordId) params.set('recordId', recordId);
+
+        const res = await fetch(`/api/videos/upload?${params.toString()}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': file.type || 'video/mp4',
+          },
+          body: file,
+        });
+
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (contentType.includes('application/json')) {
+          const payload = (await res.json().catch(() => null)) as {
+            url?: string;
+            error?: string;
+          } | null;
+
+          if (res.ok && payload?.url) {
+            uploadedUrl = payload.url;
+          } else if (res.status !== 503 && res.status !== 404) {
+            throw new Error(payload?.error || 'Unable to upload video to Supabase Storage.');
+          }
+        }
+      } catch (err) {
+        if (err instanceof Error && !/Failed to fetch|NetworkError/i.test(err.message)) {
+          throw err;
+        }
+      }
+    }
+
+    if (!uploadedUrl) {
+      if (!browserSupabase) {
+        throw new Error(
+          'Connect Supabase (and run supabase/schema.sql) to upload and share videos across desktops.'
+        );
+      }
+      const result = await uploadVideoBrowserSupabase(browserSupabase, file, companyId, recordId);
+      uploadedUrl = result.url;
+      setUseBrowserSupabase(true);
+      setDbStatus('supabase-browser');
+      setDbError(null);
+    }
+
+    if (recordId) {
+      const res = await apiJson<InfluencerRecord & { error?: string }>(
+        `/api/influencers/${encodeURIComponent(recordId)}`,
+        { method: 'PATCH', body: JSON.stringify({ videoDownloadUrl: uploadedUrl }) }
+      );
+      if (res.ok && res.data) {
+        setUseRemoteDb(true);
+        setDbStatus('supabase-server');
+        setDbError(null);
+        const saved = res.data;
+        setInfluencers((prev) => prev.map((item) => (item.id === recordId ? saved : item)));
+        return uploadedUrl;
+      }
+      if (!isApiUnavailable(res)) {
+        throw new Error(res.data?.error || 'Video uploaded, but failed to link to record.');
+      }
+
+      if (browserSupabase) {
+        const saved = await updateInfluencerBrowserSupabase(browserSupabase, recordId, {
+          videoDownloadUrl: uploadedUrl,
+        });
+        setUseBrowserSupabase(true);
+        setDbStatus('supabase-browser');
+        setDbError(null);
+        setInfluencers((prev) => prev.map((item) => (item.id === recordId ? saved : item)));
+      }
+    }
+
+    return uploadedUrl;
+  };
+
+  const handleUpdatePaymentDetails = async (
+    record: InfluencerRecord,
+    patch: { invoice?: string; qrCodeUrl?: string }
+  ) => {
+    const cleanPatch: Partial<InfluencerInput> = {};
+    if (patch.invoice !== undefined) {
+      cleanPatch.invoice = patch.invoice.trim().slice(0, 120);
+    }
+    if (patch.qrCodeUrl !== undefined) {
+      cleanPatch.qrCodeUrl = patch.qrCodeUrl.trim();
+    }
+
+    const browserSupabase = getBrowserSupabase();
+    const res = await apiJson<InfluencerRecord & { error?: string }>(
+      `/api/influencers/${encodeURIComponent(record.id)}`,
+      { method: 'PATCH', body: JSON.stringify(cleanPatch) }
+    );
+    if (res.ok && res.data) {
+      setUseRemoteDb(true);
+      setDbStatus('supabase-server');
+      setDbError(null);
+      const updated = res.data;
+      setInfluencers((prev) => prev.map((item) => (item.id === record.id ? updated : item)));
+      return;
+    }
+    if (!isApiUnavailable(res)) {
+      const msg = res.data?.error || 'Unable to update payment details in database.';
+      setDbStatus('error');
+      setDbError(msg);
+      throw new Error(msg);
+    }
+
+    if (browserSupabase) {
+      try {
+        const updated = await updateInfluencerBrowserSupabase(
+          browserSupabase,
+          record.id,
+          cleanPatch
+        );
+        setUseBrowserSupabase(true);
+        setDbStatus('supabase-browser');
+        setDbError(null);
+        setInfluencers((prev) => prev.map((item) => (item.id === record.id ? updated : item)));
+        return;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to update payment details in Supabase.';
+        setDbStatus('error');
+        setDbError(msg);
+        throw err;
+      }
+    }
+
+    const now = Date.now();
+    setInfluencers((prev) =>
+      prev.map((item) =>
+        item.id === record.id ? { ...item, ...cleanPatch, updatedAt: now } : item
+      )
+    );
+  };
+
+  const handleUploadQrFile = async (
+    file: File,
+    companyId: CompanyId,
+    recordId?: string
+  ): Promise<string> => {
+    if (file.size > 10 * 1024 * 1024) {
+      throw new Error('QR code image must be 10 MB or smaller.');
+    }
+
+    const browserSupabase = getBrowserSupabase();
+    let uploadedUrl = '';
+
+    if (!useBrowserSupabase) {
+      try {
+        const params = new URLSearchParams({
+          companyId,
+          fileName: file.name,
+        });
+        if (recordId) params.set('recordId', recordId);
+
+        const res = await fetch(`/api/qr/upload?${params.toString()}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': file.type || 'image/png',
+          },
+          body: file,
+        });
+
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (contentType.includes('application/json')) {
+          const payload = (await res.json().catch(() => null)) as {
+            url?: string;
+            error?: string;
+          } | null;
+
+          if (res.ok && payload?.url) {
+            uploadedUrl = payload.url;
+          } else if (res.status !== 503 && res.status !== 404) {
+            throw new Error(payload?.error || 'Unable to upload QR code image.');
+          }
+        }
+      } catch (err) {
+        if (err instanceof Error && !/Failed to fetch|NetworkError/i.test(err.message)) {
+          throw err;
+        }
+      }
+    }
+
+    if (!uploadedUrl) {
+      if (browserSupabase) {
+        const result = await uploadQrBrowserSupabase(browserSupabase, file, companyId, recordId);
+        uploadedUrl = result.url;
+        setUseBrowserSupabase(true);
+        setDbStatus('supabase-browser');
+        setDbError(null);
+      } else {
+        uploadedUrl = await compressQrImageToDataUrl(file);
+      }
+    }
+
+    if (recordId) {
+      const existing = influencers.find((item) => item.id === recordId);
+      if (existing) {
+        await handleUpdatePaymentDetails(existing, { qrCodeUrl: uploadedUrl });
+      }
+    }
+
+    return uploadedUrl;
+  };
+
   const brand = COMPANIES[activeCompany];
 
   return (
@@ -829,7 +1041,6 @@ function DashboardShell() {
               <CompanySwitcher
                 activeCompany={activeCompany}
                 onChangeCompany={(id) => setActiveCompany(id)}
-                countsByCompany={countsByCompany}
               />
             </div>
 
@@ -917,8 +1128,10 @@ function DashboardShell() {
                   setEditingRecord(record);
                   setModalOpen(true);
                 }}
-                onDelete={handleDeleteInfluencer}
                 onQuickStatus={handleQuickStatus}
+                onUploadVideo={(file, record) =>
+                  handleUploadVideoFile(file, record.companyId, record.id)
+                }
                 onOpenHireModal={() => {
                   setEditingRecord(null);
                   setModalOpen(true);
@@ -944,6 +1157,10 @@ function DashboardShell() {
               activeCompany={activeCompany}
               influencers={companyInfluencers}
               onUpdatePayment={handleUpdatePayment}
+              onUpdatePaymentDetails={handleUpdatePaymentDetails}
+              onUploadQr={(file, record) =>
+                handleUploadQrFile(file, record.companyId, record.id)
+              }
             />
           )}
 
@@ -975,6 +1192,9 @@ function DashboardShell() {
           setEditingRecord(null);
         }}
         onSubmit={handleSaveInfluencer}
+        onDelete={handleDeleteInfluencer}
+        onUploadVideo={handleUploadVideoFile}
+        onUploadQr={handleUploadQrFile}
         activeCompany={activeCompany}
         editingRecord={editingRecord}
         availableCampaigns={companyCampaigns.map((c) => c.title)}

@@ -41,6 +41,7 @@ alter table public.influencers add column if not exists ifsc_code text not null 
 alter table public.influencers add column if not exists account_number text not null default '';
 alter table public.influencers add column if not exists full_name text not null default '';
 alter table public.influencers add column if not exists coupon_code text not null default '';
+alter table public.influencers add column if not exists qr_code_url text not null default '';
 
 create index if not exists idx_influencers_company_id on public.influencers (company_id);
 create index if not exists idx_influencers_created_at on public.influencers (created_at desc);
@@ -67,3 +68,73 @@ alter table public.campaigns disable row level security;
 grant usage on schema public to anon, authenticated, service_role;
 grant all on table public.influencers to anon, authenticated, service_role;
 grant all on table public.campaigns to anon, authenticated, service_role;
+
+-- Public storage bucket for uploaded influencer videos (50 MB max per file)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'influencer-videos',
+  'influencer-videos',
+  true,
+  52428800,
+  array['video/mp4', 'video/webm', 'video/quicktime', 'video/x-msvideo', 'video/x-matroska', 'video/mpeg']
+)
+on conflict (id) do update
+set public = true,
+    file_size_limit = 52428800;
+
+drop policy if exists "Public read influencer-videos" on storage.objects;
+create policy "Public read influencer-videos"
+  on storage.objects for select
+  using (bucket_id = 'influencer-videos');
+
+drop policy if exists "Public upload influencer-videos" on storage.objects;
+create policy "Public upload influencer-videos"
+  on storage.objects for insert
+  with check (bucket_id = 'influencer-videos');
+
+drop policy if exists "Public update influencer-videos" on storage.objects;
+create policy "Public update influencer-videos"
+  on storage.objects for update
+  using (bucket_id = 'influencer-videos')
+  with check (bucket_id = 'influencer-videos');
+
+drop policy if exists "Public delete influencer-videos" on storage.objects;
+create policy "Public delete influencer-videos"
+  on storage.objects for delete
+  using (bucket_id = 'influencer-videos');
+
+-- Public storage bucket for payment QR code images (10 MB max per file)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'payment-qr-codes',
+  'payment-qr-codes',
+  true,
+  10485760,
+  array['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+)
+on conflict (id) do update
+set public = true,
+    file_size_limit = 10485760;
+
+drop policy if exists "Public read payment-qr-codes" on storage.objects;
+create policy "Public read payment-qr-codes"
+  on storage.objects for select
+  using (bucket_id = 'payment-qr-codes');
+
+drop policy if exists "Public upload payment-qr-codes" on storage.objects;
+create policy "Public upload payment-qr-codes"
+  on storage.objects for insert
+  with check (bucket_id = 'payment-qr-codes');
+
+drop policy if exists "Public update payment-qr-codes" on storage.objects;
+create policy "Public update payment-qr-codes"
+  on storage.objects for update
+  using (bucket_id = 'payment-qr-codes')
+  with check (bucket_id = 'payment-qr-codes');
+
+drop policy if exists "Public delete payment-qr-codes" on storage.objects;
+create policy "Public delete payment-qr-codes"
+  on storage.objects for delete
+  using (bucket_id = 'payment-qr-codes');
+
+

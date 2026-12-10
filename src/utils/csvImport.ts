@@ -5,7 +5,7 @@ import {
   InfluencerStatus,
   PaymentStatus,
 } from '../types/influencer';
-import { normalizeHandle } from './formatters';
+import { formatPlainAccountOrPhone, normalizeHandle } from './formatters';
 
 export const TEMPLATE_CSV_HEADERS = [
   'Mode of Payment',
@@ -150,10 +150,10 @@ function parseCompanyId(raw: string, fallback: CompanyId): CompanyId {
 export function parseInfluencerCsvText(
   rawText: string,
   defaultCompanyId: CompanyId
-): { records: InfluencerInput[]; skippedRows: number } {
+): { records: InfluencerInput[]; skippedRows: number; scientificNotationCount: number } {
   const rows = parseDelimitedRows(rawText);
   if (rows.length < 2) {
-    return { records: [], skippedRows: 0 };
+    return { records: [], skippedRows: 0, scientificNotationCount: 0 };
   }
 
   const headers = rows[0].map(normalizeHeader);
@@ -225,6 +225,8 @@ export function parseInfluencerCsvText(
 
   const records: InfluencerInput[] = [];
   let skippedRows = 0;
+  let scientificNotationCount = 0;
+  const scientificRe = /^\s*['"]?\d+(?:\.\d+)?[eE]\+?\d+\s*$/;
 
   for (let i = 1; i < rows.length; i += 1) {
     const row = rows[i];
@@ -232,11 +234,12 @@ export function parseInfluencerCsvText(
 
     const name = read(idxName) || read(idxFullName);
     const igRaw = extractInstagramHandle(read(idxInstagram));
-    const phoneRaw = read(idxPhone);
-    if (!name && !igRaw && !phoneRaw) {
+    const rawPhoneCell = read(idxPhone);
+    if (!name && !igRaw && !rawPhoneCell) {
       skippedRows += 1;
       continue;
     }
+    const phoneRaw = formatPlainAccountOrPhone(rawPhoneCell);
 
     const reelLink = sanitizeSafeHttpUrl(read(idxReelLink));
     const videoDownloadUrl = sanitizeSafeHttpUrl(read(idxVideoUrl));
@@ -247,7 +250,11 @@ export function parseInfluencerCsvText(
     const invoice = read(idxInvoice).slice(0, 120);
     const bankName = read(idxBankName).slice(0, 120);
     const ifscCode = read(idxIfsc).slice(0, 40);
-    const accountNumber = read(idxAccountNumber).slice(0, 60);
+    const rawAccountCell = read(idxAccountNumber);
+    if (scientificRe.test(rawAccountCell) || scientificRe.test(rawPhoneCell)) {
+      scientificNotationCount += 1;
+    }
+    const accountNumber = formatPlainAccountOrPhone(rawAccountCell).slice(0, 60);
     const fullName = read(idxFullName).slice(0, 120);
     const couponCode = read(idxCouponCode).slice(0, 60);
 
@@ -303,7 +310,7 @@ export function parseInfluencerCsvText(
     });
   }
 
-  return { records, skippedRows };
+  return { records, skippedRows, scientificNotationCount };
 }
 
 export function downloadCsvImportTemplate(): void {

@@ -1,22 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Check,
-  CheckCheck,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Copy,
   Download,
   ExternalLink,
   Instagram,
   Loader2,
-  MoreHorizontal,
-  Pencil,
-  PlayCircle,
   Plus,
   Search,
-  Trash2,
   Upload,
 } from 'lucide-react';
 import {
@@ -28,6 +21,7 @@ import {
 import {
   exportInfluencersToCSV,
   formatINR,
+  formatPlainAccountOrPhone,
   getInitials,
   getInstagramProfileUrl,
 } from '../utils/formatters';
@@ -38,22 +32,25 @@ interface InfluencerTableProps {
   records: InfluencerRecord[];
   loading: boolean;
   onEdit: (record: InfluencerRecord) => void;
-  onDelete: (record: InfluencerRecord) => Promise<void>;
   onQuickStatus: (record: InfluencerRecord, status: InfluencerStatus) => Promise<void>;
+  onUploadVideo: (file: File, record: InfluencerRecord) => Promise<string>;
   onOpenHireModal: () => void;
   onOpenImportModal: () => void;
 }
 
 const PAGE_SIZE = 10;
 
-const STATUS_META: Record<
-  InfluencerStatus,
-  { icon: React.ComponentType<{ className?: string }>; textClass: string }
-> = {
-  Active: { icon: CheckCircle2, textClass: 'text-emerald-700 dark:text-emerald-400' },
-  'On Going': { icon: PlayCircle, textClass: 'text-sky-700 dark:text-sky-400' },
-  Pending: { icon: Clock, textClass: 'text-amber-700 dark:text-amber-400' },
-  Completed: { icon: CheckCheck, textClass: 'text-slate-600 dark:text-slate-400' },
+const STATUS_OPTIONS: InfluencerStatus[] = ['Active', 'On Going', 'Pending', 'Completed'];
+
+const STATUS_SELECT_CLASS: Record<InfluencerStatus, string> = {
+  Active:
+    'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800',
+  'On Going':
+    'text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/50 border-sky-200 dark:border-sky-800',
+  Pending:
+    'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800',
+  Completed:
+    'text-violet-700 dark:text-violet-300 bg-violet-50 dark:bg-violet-950/50 border-violet-200 dark:border-violet-800',
 };
 
 export const InfluencerTable: React.FC<InfluencerTableProps> = ({
@@ -61,8 +58,8 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
   records,
   loading,
   onEdit,
-  onDelete,
   onQuickStatus,
+  onUploadVideo,
   onOpenHireModal,
   onOpenImportModal,
 }) => {
@@ -74,12 +71,14 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
   const [page, setPage] = useState(1);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const rowVideoInputRef = useRef<HTMLInputElement | null>(null);
+  const targetUploadRecordRef = useRef<InfluencerRecord | null>(null);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2600);
+    setTimeout(() => setToastMsg(null), 3500);
   };
 
   const categories = useMemo(() => {
@@ -123,12 +122,36 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
   );
 
   const handleCopyPhone = async (record: InfluencerRecord) => {
+    const cleanPhone = formatPlainAccountOrPhone(record.phone);
     try {
-      await navigator.clipboard.writeText(record.phone);
+      await navigator.clipboard.writeText(cleanPhone);
       setCopiedId(record.id);
       setTimeout(() => setCopiedId(null), 1600);
     } catch {
-      showToast(`Phone: ${record.phone}`);
+      showToast(`Phone: ${cleanPhone}`);
+    }
+  };
+
+  const handleTriggerRowUpload = (record: InfluencerRecord) => {
+    targetUploadRecordRef.current = record;
+    rowVideoInputRef.current?.click();
+  };
+
+  const handleRowVideoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const record = targetUploadRecordRef.current;
+    targetUploadRecordRef.current = null;
+    if (!file || !record) return;
+
+    setUploadingId(record.id);
+    try {
+      await onUploadVideo(file, record);
+      showToast(`Video uploaded for ${record.name} — ready to download on all desktops`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to upload video file.');
+    } finally {
+      setUploadingId(null);
     }
   };
 
@@ -137,11 +160,11 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
     try {
       const mode = await downloadReelAsset(record);
       if (mode === 'direct') {
-        showToast(`Downloaded reel video for ${record.name}`);
+        showToast(`Downloaded video for ${record.name}`);
       } else if (mode === 'opened') {
-        showToast(`Opened reel video source for ${record.name}`);
+        showToast(`Downloading video for ${record.name}`);
       } else {
-        showToast(`Downloaded deliverable reel clip for ${record.name}`);
+        handleTriggerRowUpload(record);
       }
     } finally {
       setDownloadingId(null);
@@ -168,6 +191,13 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
       aria-label={`${brand.name} influencer directory`}
       className={`bg-white dark:bg-slate-900 border ${brand.accentBorderClass} rounded-xl overflow-hidden transition-colors duration-200`}
     >
+      <input
+        ref={rowVideoInputRef}
+        type="file"
+        accept="video/*"
+        onChange={handleRowVideoSelected}
+        className="hidden"
+      />
       {/* Table Filter Toolbar */}
       <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
@@ -315,7 +345,7 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
         /* Populated Table */
         <>
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[1160px]">
+            <table className="w-full text-left border-collapse min-w-[1020px]">
               <thead>
                 <tr className="bg-slate-50/80 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
                   <th className="py-3 px-4">Influencer</th>
@@ -323,17 +353,15 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                   <th className="py-3 px-4">Phone Number</th>
                   <th className="py-3 px-4 text-right">Price</th>
                   <th className="py-3 px-3 text-right">Reels</th>
-                  <th className="py-3 px-3 text-right">Posts</th>
                   <th className="py-3 px-4">Reel Link</th>
                   <th className="py-3 px-4">Video Download</th>
                   <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
                 {paginatedRecords.map((record) => {
-                  const statusMeta = STATUS_META[record.status] || STATUS_META.Active;
-                  const StatusIcon = statusMeta.icon;
+                  const statusSelectClass =
+                    STATUS_SELECT_CLASS[record.status] || STATUS_SELECT_CLASS.Active;
 
                   return (
                     <tr
@@ -349,10 +377,15 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                             {getInitials(record.name)}
                           </div>
                           <div className="min-w-0">
-                            <p className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[160px]">
+                            <button
+                              type="button"
+                              onClick={() => onEdit(record)}
+                              title="Edit influencer details"
+                              className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[170px] block text-left hover:underline cursor-pointer"
+                            >
                               {record.name}
-                            </p>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[160px]">
+                            </button>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[170px]">
                               {record.category}
                               {record.campaignName ? ` · ${record.campaignName}` : ''}
                             </p>
@@ -386,7 +419,7 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <span className="font-mono-tabular text-xs text-slate-700 dark:text-slate-300">
-                            {record.phone}
+                            {formatPlainAccountOrPhone(record.phone)}
                           </span>
                           <button
                             type="button"
@@ -416,11 +449,6 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                         {record.reelsCount}
                       </td>
 
-                      {/* Posts */}
-                      <td className="py-3 px-3 text-right whitespace-nowrap font-mono-tabular text-slate-700 dark:text-slate-300">
-                        {record.postsCount}
-                      </td>
-
                       {/* Reel Link */}
                       <td className="py-3 px-4 whitespace-nowrap">
                         <button
@@ -433,106 +461,70 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                         </button>
                       </td>
 
-                      {/* Video Download */}
+                      {/* Video Download / Upload */}
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <button
-                          type="button"
-                          disabled={downloadingId === record.id}
-                          onClick={() => handleDownloadVideo(record)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap disabled:opacity-60"
-                        >
-                          {downloadingId === record.id ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-600 dark:text-slate-300" />
-                          ) : (
-                            <Download className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                          )}
-                          <span>Download</span>
-                        </button>
-                      </td>
-
-                      {/* Status */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <div className={`inline-flex items-center gap-1.5 text-xs font-semibold ${statusMeta.textClass}`}>
-                          <StatusIcon className="w-3.5 h-3.5 shrink-0" />
-                          <span>{record.status}</span>
-                        </div>
-                      </td>
-
-                      {/* Row Actions */}
-                      <td className="py-3 px-4 text-right whitespace-nowrap relative">
-                        <div className="inline-flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            onClick={() => onEdit(record)}
-                            title="Edit record"
-                            aria-label={`Edit ${record.name}`}
-                            className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOpenMenuId(openMenuId === record.id ? null : record.id)
-                            }
-                            aria-label={`More actions for ${record.name}`}
-                            className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                          >
-                            <MoreHorizontal className="w-4 h-4" />
-                          </button>
-                        </div>
-
-                        {openMenuId === record.id && (
-                          <div className="absolute right-4 top-11 z-20 w-44 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1 text-left">
-                            <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    onQuickStatus(record, 'Active');
-                                  }}
-                                  className="w-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-2"
-                                >
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                  <span>Mark Active</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    onQuickStatus(record, 'On Going');
-                                  }}
-                                  className="w-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-2"
-                                >
-                                  <PlayCircle className="w-3.5 h-3.5 text-sky-600" />
-                                  <span>Mark On Going</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    onQuickStatus(record, 'Completed');
-                                  }}
-                                  className="w-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-2"
-                                >
-                                  <CheckCheck className="w-3.5 h-3.5 text-slate-500" />
-                                  <span>Mark Completed</span>
-                                </button>
-                            </>
+                        {uploadingId === record.id ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Uploading...</span>
+                          </span>
+                        ) : record.videoDownloadUrl ? (
+                          <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                onDelete(record);
-                              }}
-                              className="w-full px-3 py-1.5 text-xs text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 flex items-center gap-2 border-t border-slate-100 dark:border-slate-700 mt-1 pt-1.5"
+                              disabled={downloadingId === record.id}
+                              onClick={() => handleDownloadVideo(record)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-lg hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Delete Record</span>
+                              {downloadingId === record.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Download className="w-3.5 h-3.5" />
+                              )}
+                              <span>Download</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleTriggerRowUpload(record)}
+                              title="Replace uploaded video"
+                              aria-label={`Replace video for ${record.name}`}
+                              className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition-colors cursor-pointer"
+                            >
+                              <Upload className="w-3.5 h-3.5" />
                             </button>
                           </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleTriggerRowUpload(record)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            <Upload className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                            <span>Upload Video</span>
+                          </button>
                         )}
+                      </td>
+
+                      {/* Status Dropdown */}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <select
+                          aria-label={`Status for ${record.name}`}
+                          value={record.status}
+                          onChange={(e) =>
+                            onQuickStatus(record, e.target.value as InfluencerStatus)
+                          }
+                          className={`px-2.5 py-1.5 text-xs font-semibold border rounded-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-slate-900/15 dark:focus:ring-white/15 ${statusSelectClass}`}
+                        >
+                          {STATUS_OPTIONS.map((opt) => (
+                            <option
+                              key={opt}
+                              value={opt}
+                              className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                            >
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
                       </td>
                     </tr>
                   );
