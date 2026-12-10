@@ -102,6 +102,7 @@ export function sanitizeInfluencerInput(raw: InfluencerInput): InfluencerInput {
     fullName: trimCut(raw.fullName, 120),
     couponCode: trimCut(raw.couponCode, 60),
     qrCodeUrl: sanitizeQrUrl(raw.qrCodeUrl),
+    adCode: trimCut(raw.adCode, 160),
   };
 }
 
@@ -130,6 +131,7 @@ export function exportInfluencersToCSV(records: InfluencerRecord[], companyLabel
     'Account Number',
     'Full Name',
     'Coupon Code',
+    'Ad Code',
     'Notes',
   ];
 
@@ -165,6 +167,7 @@ export function exportInfluencersToCSV(records: InfluencerRecord[], companyLabel
     formatPlainAccountOrPhone(r.accountNumber),
     r.fullName || '',
     r.couponCode || '',
+    r.adCode || '',
     r.notes,
   ]);
 

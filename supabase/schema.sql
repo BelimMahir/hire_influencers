@@ -26,6 +26,8 @@ create table if not exists public.influencers (
   account_number text not null default '',
   full_name text not null default '',
   coupon_code text not null default '',
+  qr_code_url text not null default '',
+  ad_code text not null default '',
   created_at bigint not null,
   updated_at bigint not null
 );
@@ -42,6 +44,7 @@ alter table public.influencers add column if not exists account_number text not 
 alter table public.influencers add column if not exists full_name text not null default '';
 alter table public.influencers add column if not exists coupon_code text not null default '';
 alter table public.influencers add column if not exists qr_code_url text not null default '';
+alter table public.influencers add column if not exists ad_code text not null default '';
 
 create index if not exists idx_influencers_company_id on public.influencers (company_id);
 create index if not exists idx_influencers_created_at on public.influencers (created_at desc);

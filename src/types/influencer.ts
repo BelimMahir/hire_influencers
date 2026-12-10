@@ -129,6 +129,7 @@ export interface InfluencerRecord {
   fullName?: string;
   couponCode?: string;
   qrCodeUrl?: string;
+  adCode?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -159,6 +160,7 @@ export interface InfluencerInput {
   fullName?: string;
   couponCode?: string;
   qrCodeUrl?: string;
+  adCode?: string;
 }
 
 export interface CampaignRecord {

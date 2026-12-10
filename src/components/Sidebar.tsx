@@ -5,6 +5,7 @@ import {
   CreditCard,
   LayoutGrid,
   Megaphone,
+  PanelLeftClose,
   X,
 } from 'lucide-react';
 import { COMPANIES, CompanyId, SidebarTab } from '../types/influencer';
@@ -16,6 +17,8 @@ interface SidebarProps {
   onOpenHireModal: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  desktopOpen: boolean;
+  onCloseDesktop: () => void;
 }
 
 const NAV_ITEMS: { id: SidebarTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -32,6 +35,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenHireModal,
   mobileOpen,
   onCloseMobile,
+  desktopOpen,
+  onCloseDesktop,
 }) => {
   const brand = COMPANIES[activeCompany];
 
@@ -67,9 +72,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           type="button"
           onClick={onCloseMobile}
           aria-label="Close navigation"
-          className="lg:hidden p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+          className="lg:hidden p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
         >
           <X className="w-5 h-5" />
+        </button>
+        <button
+          type="button"
+          onClick={onCloseDesktop}
+          title="Close sidebar"
+          aria-label="Close sidebar"
+          className="hidden lg:inline-flex p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white shrink-0 cursor-pointer transition-colors"
+        >
+          <PanelLeftClose className="w-4 h-4" />
         </button>
       </div>
 
@@ -128,8 +142,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop persistent sidebar */}
-      <aside className="hidden lg:block shrink-0 h-screen sticky top-0">{sidebarContent}</aside>
+      {/* Desktop persistent sidebar (collapsible) */}
+      {desktopOpen && (
+        <aside className="hidden lg:block shrink-0 h-screen sticky top-0">{sidebarContent}</aside>
+      )}
 
       {/* Mobile slide-over sidebar */}
       {mobileOpen && (

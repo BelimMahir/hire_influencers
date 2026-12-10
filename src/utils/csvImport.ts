@@ -217,6 +217,15 @@ export function parseInfluencerCsvText(
   const idxAccountNumber = colIndex(['accountnumber', 'accountno', 'accnumber']);
   const idxFullName = colIndex(['fullname', 'accountholder', 'beneficiaryname']);
   const idxCouponCode = colIndex(['couponcode', 'coupon', 'promo']);
+  const idxAdCode = colIndex([
+    'adcode',
+    'adscode',
+    'partnershipadcode',
+    'partnershipcode',
+    'sparkcode',
+    'boostcode',
+    'boostingcode',
+  ]);
   const idxCategory = colIndex(['category', 'niche']);
   const idxReelsCount = colIndex(['reelscount', 'reels', 'reel']);
   const idxPostsCount = colIndex(['postscount', 'posts', 'post']);
@@ -257,6 +266,7 @@ export function parseInfluencerCsvText(
     const accountNumber = formatPlainAccountOrPhone(rawAccountCell).slice(0, 60);
     const fullName = read(idxFullName).slice(0, 120);
     const couponCode = read(idxCouponCode).slice(0, 60);
+    const adCode = read(idxAdCode).slice(0, 160);
 
     const rawReels = read(idxReelsCount);
     const rawPosts = read(idxPostsCount);
@@ -307,6 +317,7 @@ export function parseInfluencerCsvText(
       accountNumber,
       fullName,
       couponCode,
+      adCode,
     });
   }
 

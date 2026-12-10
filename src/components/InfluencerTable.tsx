@@ -76,6 +76,7 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
   const [pageSize, setPageSize] = useState<number>(10);
   const [page, setPage] = useState(1);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedAdCodeId, setCopiedAdCodeId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -115,7 +116,8 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
         item.phone.toLowerCase().includes(q) ||
         item.category.toLowerCase().includes(q) ||
         item.campaignName.toLowerCase().includes(q) ||
-        (item.couponCode || '').toLowerCase().includes(q)
+        (item.couponCode || '').toLowerCase().includes(q) ||
+        (item.adCode || '').toLowerCase().includes(q)
       );
     });
   }, [records, searchQuery, categoryFilter, statusFilter, dateFilter]);
@@ -135,6 +137,18 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
       setTimeout(() => setCopiedId(null), 1600);
     } catch {
       showToast(`Phone: ${cleanPhone}`);
+    }
+  };
+
+  const handleCopyAdCode = async (record: InfluencerRecord) => {
+    const code = (record.adCode || '').trim();
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedAdCodeId(record.id);
+      setTimeout(() => setCopiedAdCodeId(null), 1600);
+    } catch {
+      showToast(`Ad Code: ${code}`);
     }
   };
 
@@ -233,7 +247,7 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
               setSearchQuery(e.target.value);
               setPage(1);
             }}
-            placeholder="Search by name, Instagram ID or phone..."
+            placeholder="Search by name, Instagram ID, phone, or ad code..."
             aria-label="Search influencers"
             className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:focus:ring-white/15 focus:border-slate-400"
           />
@@ -369,7 +383,7 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
         /* Populated Table */
         <>
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[1020px]">
+            <table className="w-full text-left border-collapse min-w-[1140px]">
               <thead>
                 <tr className="bg-slate-50/80 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
                   <th className="py-3 px-4">Influencer</th>
@@ -379,6 +393,7 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                   <th className="py-3 px-3 text-right">Reels</th>
                   <th className="py-3 px-4">Reel Link</th>
                   <th className="py-3 px-4">Video Download</th>
+                  <th className="py-3 px-4">Ad Code</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Edit</th>
                 </tr>
@@ -526,6 +541,43 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                           >
                             <Upload className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                             <span>Upload Video</span>
+                          </button>
+                        )}
+                      </td>
+
+                      {/* Ad Code (Marketing Team) */}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {record.adCode?.trim() ? (
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg">
+                            <span
+                              title={record.adCode}
+                              className="font-mono-tabular text-xs font-medium text-slate-800 dark:text-slate-200 truncate max-w-[130px]"
+                            >
+                              {record.adCode}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyAdCode(record)}
+                              title="Copy ad code"
+                              aria-label={`Copy ad code for ${record.name}`}
+                              className="p-0.5 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                            >
+                              {copiedAdCodeId === record.id ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => guardEdit(() => onEdit(record))}
+                            title={isEditUnlocked ? 'Add partnership ad code' : 'Enter PIN to add ad code'}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg hover:text-slate-800 dark:hover:text-slate-200 hover:border-slate-400 dark:hover:border-slate-600 transition-colors cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Add Code</span>
                           </button>
                         )}
                       </td>

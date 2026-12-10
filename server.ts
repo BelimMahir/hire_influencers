@@ -151,6 +151,7 @@ interface InfluencerDbRow {
   full_name?: string;
   coupon_code?: string;
   qr_code_url?: string;
+  ad_code?: string;
   created_at: number;
   updated_at: number;
 }
@@ -195,6 +196,7 @@ function toInfluencerApi(row: InfluencerDbRow) {
     fullName: row.full_name || '',
     couponCode: row.coupon_code || '',
     qrCodeUrl: row.qr_code_url || '',
+    adCode: row.ad_code || '',
     createdAt: Number(row.created_at) || Date.now(),
     updatedAt: Number(row.updated_at) || Date.now(),
   };
@@ -259,6 +261,7 @@ function buildInfluencerRow(
     full_name: cleanStr(body.fullName, 120),
     coupon_code: cleanStr(body.couponCode, 60),
     qr_code_url: cleanQrValue(body.qrCodeUrl),
+    ad_code: cleanStr(body.adCode, 160),
     created_at: createdAt,
     updated_at: updatedAt,
   };
@@ -645,6 +648,7 @@ async function startServer() {
     if (body.fullName !== undefined) updates.full_name = cleanStr(body.fullName, 120);
     if (body.couponCode !== undefined) updates.coupon_code = cleanStr(body.couponCode, 60);
     if (body.qrCodeUrl !== undefined) updates.qr_code_url = cleanQrValue(body.qrCodeUrl);
+    if (body.adCode !== undefined) updates.ad_code = cleanStr(body.adCode, 160);
 
     try {
       let { data, error } = await supabase
@@ -668,6 +672,7 @@ async function startServer() {
           'full_name',
           'coupon_code',
           'qr_code_url',
+          'ad_code',
         ]) {
           delete coreUpdates[col];
         }

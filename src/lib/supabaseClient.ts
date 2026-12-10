@@ -38,6 +38,7 @@ interface InfluencerDbRow {
   full_name?: string;
   coupon_code?: string;
   qr_code_url?: string;
+  ad_code?: string;
   created_at: number;
   updated_at: number;
 }
@@ -149,6 +150,7 @@ function toInfluencerRecord(row: InfluencerDbRow): InfluencerRecord {
     fullName: row.full_name || '',
     couponCode: row.coupon_code || '',
     qrCodeUrl: row.qr_code_url || '',
+    adCode: row.ad_code || '',
     createdAt: Number(row.created_at) || Date.now(),
     updatedAt: Number(row.updated_at) || Date.now(),
   };
@@ -197,6 +199,7 @@ function buildRow(input: InfluencerInput, id: string, createdAt: number, updated
     full_name: clean.fullName || '',
     coupon_code: clean.couponCode || '',
     qr_code_url: clean.qrCodeUrl || '',
+    ad_code: clean.adCode || '',
     created_at: createdAt,
     updated_at: updatedAt,
   };
@@ -322,6 +325,7 @@ export async function updateInfluencerBrowserSupabase(
   if (patch.fullName !== undefined) updates.full_name = patch.fullName;
   if (patch.couponCode !== undefined) updates.coupon_code = patch.couponCode;
   if (patch.qrCodeUrl !== undefined) updates.qr_code_url = patch.qrCodeUrl;
+  if (patch.adCode !== undefined) updates.ad_code = patch.adCode;
 
   let { data, error } = await client
     .from('influencers')
@@ -343,6 +347,7 @@ export async function updateInfluencerBrowserSupabase(
       'full_name',
       'coupon_code',
       'qr_code_url',
+      'ad_code',
     ]) {
       delete core[col];
     }

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, Menu, Moon, Plus, Settings, Sun, Unlock } from 'lucide-react';
+import { Lock, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Settings, Sun, Unlock } from 'lucide-react';
 import { CompanySwitcher } from './components/CompanySwitcher';
 import {
   CampaignsView,
@@ -50,6 +50,7 @@ const STORAGE_KEYS = {
   INFLUENCERS: 'creatorpulse_influencers_v2',
   CAMPAIGNS: 'creatorpulse_campaigns_v2',
   THEME: 'creatorpulse_theme_v1',
+  SIDEBAR_OPEN: 'creatorpulse_sidebar_open_v1',
   EDIT_UNLOCKED_SESSION: 'creatorpulse_edit_unlocked_v1',
   LOCAL_EDIT_PIN: 'creatorpulse_edit_pin_v1',
   LEGACY_INFLUENCERS: 'creatorpulse_influencers_v1',
@@ -158,6 +159,13 @@ function DashboardShell() {
   const [activeCompany, setActiveCompany] = useState<CompanyId>('ai-clap-studio');
   const [activeTab, setActiveTab] = useState<SidebarTab>('hub');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.SIDEBAR_OPEN) !== '0';
+    } catch {
+      return true;
+    }
+  });
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadStoredTheme());
 
   const [influencers, setInfluencers] = useState<InfluencerRecord[]>(() =>
@@ -199,6 +207,14 @@ function DashboardShell() {
       // Ignore storage errors
     }
   }, [themeMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.SIDEBAR_OPEN, desktopSidebarOpen ? '1' : '0');
+    } catch {
+      // Ignore storage errors
+    }
+  }, [desktopSidebarOpen]);
 
   // Sync from Supabase API (or direct browser Supabase on static hosts) on mount, focus, visibility, and every 5s
   useEffect(() => {
@@ -1158,6 +1174,8 @@ function DashboardShell() {
         }
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        desktopOpen={desktopSidebarOpen}
+        onCloseDesktop={() => setDesktopSidebarOpen(false)}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
@@ -1169,24 +1187,42 @@ function DashboardShell() {
             className="h-1 w-full transition-colors duration-200"
             style={{ backgroundColor: brand.accentHex }}
           />
-          <div className="px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 md:gap-4">
-            <div className="flex items-center gap-2.5 min-w-0 order-1 lg:hidden">
+          <div className="px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2.5 xl:gap-4">
+            <div className="flex items-center gap-2.5 min-w-0 order-1">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Open menu"
-                className="p-2 -ml-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                className="p-2 -ml-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 lg:hidden cursor-pointer"
               >
                 <Menu className="w-5 h-5" />
               </button>
-              <div className="flex items-center gap-2 min-w-0 md:hidden">
+              <button
+                type="button"
+                onClick={() => setDesktopSidebarOpen((prev) => !prev)}
+                title={desktopSidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+                aria-label={desktopSidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+                className="hidden lg:inline-flex p-2 -ml-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white shrink-0 cursor-pointer transition-colors"
+              >
+                {desktopSidebarOpen ? (
+                  <PanelLeftClose className="w-4 h-4" />
+                ) : (
+                  <PanelLeftOpen className="w-4 h-4" />
+                )}
+              </button>
+              <div className="flex items-center gap-2 min-w-0 xl:hidden">
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0 hidden lg:inline-block"
+                  style={{ backgroundColor: brand.accentHex }}
+                  aria-hidden="true"
+                />
                 <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
                   {brand.name}
                 </span>
               </div>
             </div>
 
-            <div className="w-full md:w-auto order-3 md:order-2 min-w-0">
+            <div className="w-full xl:w-auto order-3 xl:order-2 min-w-0">
               {/* 3-Company Switcher Toggle */}
               <CompanySwitcher
                 activeCompany={activeCompany}
@@ -1194,7 +1230,7 @@ function DashboardShell() {
               />
             </div>
 
-            <div className="flex items-center gap-2 shrink-0 order-2 md:order-3">
+            <div className="flex items-center gap-2 shrink-0 order-2 xl:order-3 ml-auto xl:ml-0">
               <button
                 type="button"
                 onClick={() => {

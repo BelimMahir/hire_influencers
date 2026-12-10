@@ -69,6 +69,7 @@ export const InfluencerFormModal: React.FC<InfluencerFormModalProps> = ({
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('Pending');
   const [campaignName, setCampaignName] = useState('');
   const [invoice, setInvoice] = useState('');
+  const [adCode, setAdCode] = useState('');
   const [qrCodeUrl, setQrCodeUrl] = useState('');
   const [uploadingQr, setUploadingQr] = useState(false);
   const [notes, setNotes] = useState('');
@@ -100,6 +101,7 @@ export const InfluencerFormModal: React.FC<InfluencerFormModalProps> = ({
       setPaymentStatus(editingRecord.paymentStatus);
       setCampaignName(editingRecord.campaignName);
       setInvoice(editingRecord.invoice || '');
+      setAdCode(editingRecord.adCode || '');
       setQrCodeUrl(editingRecord.qrCodeUrl || '');
       setNotes(editingRecord.notes);
     } else {
@@ -117,6 +119,7 @@ export const InfluencerFormModal: React.FC<InfluencerFormModalProps> = ({
       setPaymentStatus('Pending');
       setCampaignName(availableCampaigns[0] || '');
       setInvoice('');
+      setAdCode('');
       setQrCodeUrl('');
       setNotes('');
     }
@@ -204,6 +207,7 @@ export const InfluencerFormModal: React.FC<InfluencerFormModalProps> = ({
           accountNumber: formatPlainAccountOrPhone(editingRecord?.accountNumber || ''),
           fullName: editingRecord?.fullName || '',
           couponCode: editingRecord?.couponCode || '',
+          adCode: adCode.trim(),
           qrCodeUrl: qrCodeUrl.trim(),
         },
         editingRecord?.id
@@ -536,6 +540,21 @@ export const InfluencerFormModal: React.FC<InfluencerFormModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
+              <label htmlFor="inf-ad-code" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                Ad Code (Marketing Team)
+              </label>
+              <input
+                id="inf-ad-code"
+                type="text"
+                maxLength={160}
+                value={adCode}
+                onChange={(e) => setAdCode(e.target.value)}
+                placeholder="e.g. IG Partnership / Boost Ad Code"
+                className="w-full px-3.5 py-2 text-sm font-mono-tabular bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15 dark:focus:ring-white/15"
+              />
+            </div>
+
+            <div>
               <label htmlFor="inf-invoice" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 Invoice Number
               </label>
@@ -549,58 +568,58 @@ export const InfluencerFormModal: React.FC<InfluencerFormModalProps> = ({
                 className="w-full px-3.5 py-2 text-sm font-mono-tabular bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15 dark:focus:ring-white/15"
               />
             </div>
+          </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Payment QR Code
-              </label>
-              <input
-                ref={qrInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleQrFileChange}
-                className="hidden"
-              />
-              <div className="flex items-center gap-3">
-                {qrCodeUrl && (
-                  <div className="w-11 h-11 rounded-lg border border-slate-200 dark:border-slate-700 bg-white p-1 flex items-center justify-center shrink-0">
-                    <img
-                      src={qrCodeUrl}
-                      alt="Payment QR preview"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+              Payment QR Code
+            </label>
+            <input
+              ref={qrInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleQrFileChange}
+              className="hidden"
+            />
+            <div className="flex items-center gap-3">
+              {qrCodeUrl && (
+                <div className="w-11 h-11 rounded-lg border border-slate-200 dark:border-slate-700 bg-white p-1 flex items-center justify-center shrink-0">
+                  <img
+                    src={qrCodeUrl}
+                    alt="Payment QR preview"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={uploadingQr}
+                onClick={() => qrInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-60 cursor-pointer"
+              >
+                {uploadingQr ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <QrCode className="w-3.5 h-3.5" />
                 )}
+                <span>
+                  {uploadingQr
+                    ? 'Uploading QR...'
+                    : qrCodeUrl
+                    ? 'Replace QR Image'
+                    : 'Upload QR Image'}
+                </span>
+              </button>
+              {qrCodeUrl && !uploadingQr && (
                 <button
                   type="button"
-                  disabled={uploadingQr}
-                  onClick={() => qrInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-60 cursor-pointer"
+                  onClick={() => setQrCodeUrl('')}
+                  aria-label="Remove QR code image"
+                  className="p-2 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
                 >
-                  {uploadingQr ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <QrCode className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    {uploadingQr
-                      ? 'Uploading QR...'
-                      : qrCodeUrl
-                      ? 'Replace QR Image'
-                      : 'Upload QR Image'}
-                  </span>
+                  <Trash2 className="w-4 h-4" />
                 </button>
-                {qrCodeUrl && !uploadingQr && (
-                  <button
-                    type="button"
-                    onClick={() => setQrCodeUrl('')}
-                    aria-label="Remove QR code image"
-                    className="p-2 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
+              )}
             </div>
           </div>
 
