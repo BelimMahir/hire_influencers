@@ -1,0 +1,832 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Menu, Moon, Plus, Settings, Sun } from 'lucide-react';
+import { CompanySwitcher } from './components/CompanySwitcher';
+import {
+  CampaignsView,
+  PaymentsView,
+  ReportsView,
+  SettingsView,
+} from './components/CompanyViews';
+import { CsvImportModal } from './components/CsvImportModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { InfluencerFormModal } from './components/InfluencerFormModal';
+import { InfluencerTable } from './components/InfluencerTable';
+import { KpiCards } from './components/KpiCards';
+import { Sidebar } from './components/Sidebar';
+import {
+  bulkImportBrowserSupabase,
+  clearAllBrowserSupabase,
+  createCampaignBrowserSupabase,
+  createInfluencerBrowserSupabase,
+  deleteCampaignBrowserSupabase,
+  deleteInfluencerBrowserSupabase,
+  fetchBrowserSupabaseData,
+  getBrowserSupabase,
+  updateCampaignStatusBrowserSupabase,
+  updateInfluencerBrowserSupabase,
+} from './lib/supabaseClient';
+import {
+  COMPANIES,
+  CampaignInput,
+  CampaignRecord,
+  CampaignStatus,
+  CompanyId,
+  FIELD_LIMITS,
+  InfluencerInput,
+  InfluencerRecord,
+  InfluencerStatus,
+  PaymentStatus,
+  SidebarTab,
+} from './types/influencer';
+import { sanitizeInfluencerInput } from './utils/formatters';
+
+const STORAGE_KEYS = {
+  INFLUENCERS: 'creatorpulse_influencers_v2',
+  CAMPAIGNS: 'creatorpulse_campaigns_v2',
+  THEME: 'creatorpulse_theme_v1',
+  LEGACY_INFLUENCERS: 'creatorpulse_influencers_v1',
+  LEGACY_CAMPAIGNS: 'creatorpulse_campaigns_v1',
+  LEGACY_SEEDED: 'creatorpulse_seeded_v1',
+} as const;
+
+type ThemeMode = 'light' | 'dark';
+
+function loadStoredTheme(): ThemeMode {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.THEME);
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return 'light';
+}
+
+function purgeLegacySampleStorage(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.LEGACY_INFLUENCERS);
+    localStorage.removeItem(STORAGE_KEYS.LEGACY_CAMPAIGNS);
+    localStorage.removeItem(STORAGE_KEYS.LEGACY_SEEDED);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+purgeLegacySampleStorage();
+
+function createId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID()}`;
+  }
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function loadStoredInfluencers(): InfluencerRecord[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.INFLUENCERS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
+    }
+  } catch {
+    // Fallback to empty state
+  }
+  return [];
+}
+
+function loadStoredCampaigns(): CampaignRecord[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.CAMPAIGNS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // Fallback to empty state
+  }
+  return [];
+}
+
+async function apiJson<T>(
+  url: string,
+  options?: RequestInit
+): Promise<{ ok: boolean; status: number; data: T | null }> {
+  try {
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
+      ...options,
+    });
+    const data = (await res.json().catch(() => null)) as T | null;
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  }
+}
+
+function isApiUnavailable(status: number): boolean {
+  return status === 503 || status === 404 || status === 0;
+}
+
+function DashboardShell() {
+  const [activeCompany, setActiveCompany] = useState<CompanyId>('ai-clap-studio');
+  const [activeTab, setActiveTab] = useState<SidebarTab>('hub');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadStoredTheme());
+
+  const [influencers, setInfluencers] = useState<InfluencerRecord[]>(() =>
+    loadStoredInfluencers()
+  );
+  const [campaigns, setCampaigns] = useState<CampaignRecord[]>(() =>
+    loadStoredCampaigns()
+  );
+  const [loadingData, setLoadingData] = useState(true);
+  const [useRemoteDb, setUseRemoteDb] = useState(false);
+  const [useBrowserSupabase, setUseBrowserSupabase] = useState(false);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [editingRecord, setEditingRecord] = useState<InfluencerRecord | null>(null);
+
+  // Sync light/dark theme class on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (themeMode === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    try {
+      localStorage.setItem(STORAGE_KEYS.THEME, themeMode);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [themeMode]);
+
+  // Sync from Supabase API (or direct browser Supabase on static hosts) on mount, focus, visibility, and every 5s
+  useEffect(() => {
+    let active = true;
+    let inFlight = false;
+    let permissionBlocked = false;
+    const browserSupabase = getBrowserSupabase();
+
+    const syncFromRemote = async () => {
+      if (!active || inFlight) return;
+      inFlight = true;
+      try {
+        const res = await apiJson<{
+          configured?: boolean;
+          permissionDenied?: boolean;
+          influencers?: InfluencerRecord[];
+          campaigns?: CampaignRecord[];
+        }>('/api/data', { cache: 'no-store' });
+        if (!active) return;
+
+        if (res.ok && res.data && res.data.configured) {
+          permissionBlocked = false;
+          setUseRemoteDb(true);
+          setUseBrowserSupabase(false);
+          setInfluencers(Array.isArray(res.data.influencers) ? res.data.influencers : []);
+          setCampaigns(Array.isArray(res.data.campaigns) ? res.data.campaigns : []);
+        } else if (res.status === 403 && res.data?.permissionDenied) {
+          permissionBlocked = true;
+          setUseRemoteDb(false);
+        } else if (isApiUnavailable(res.status) && browserSupabase) {
+          setUseRemoteDb(false);
+          try {
+            const direct = await fetchBrowserSupabaseData(browserSupabase);
+            if (!active) return;
+            setUseBrowserSupabase(true);
+            setInfluencers(direct.influencers);
+            setCampaigns(direct.campaigns);
+          } catch {
+            setUseBrowserSupabase(false);
+          }
+        } else {
+          permissionBlocked = false;
+          setUseRemoteDb(false);
+          setUseBrowserSupabase(false);
+        }
+      } finally {
+        inFlight = false;
+        if (active) setLoadingData(false);
+      }
+    };
+
+    syncFromRemote();
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        permissionBlocked = false;
+        syncFromRemote();
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !permissionBlocked) {
+        syncFromRemote();
+      }
+    }, 5000);
+
+    return () => {
+      active = false;
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
+  // Persist local backup cache
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.INFLUENCERS, JSON.stringify(influencers));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [influencers]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.CAMPAIGNS, JSON.stringify(campaigns));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [campaigns]);
+
+  // Cross-tab live sync via storage event when using local fallback
+  useEffect(() => {
+    if (useRemoteDb || useBrowserSupabase) return;
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEYS.INFLUENCERS && e.newValue) {
+        try {
+          setInfluencers(JSON.parse(e.newValue));
+        } catch {
+          // Ignore malformed storage payload
+        }
+      }
+      if (e.key === STORAGE_KEYS.CAMPAIGNS && e.newValue) {
+        try {
+          setCampaigns(JSON.parse(e.newValue));
+        } catch {
+          // Ignore malformed storage payload
+        }
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [useRemoteDb, useBrowserSupabase]);
+
+  const countsByCompany = useMemo(() => {
+    const counts: Record<CompanyId, number> = {
+      'ai-clap-studio': 0,
+      'cfo-yantra': 0,
+      'talent-paw': 0,
+    };
+    for (const item of influencers) {
+      if (counts[item.companyId] !== undefined) {
+        counts[item.companyId] += 1;
+      }
+    }
+    return counts;
+  }, [influencers]);
+
+  const companyInfluencers = useMemo(
+    () => influencers.filter((i) => i.companyId === activeCompany),
+    [influencers, activeCompany]
+  );
+
+  const companyCampaigns = useMemo(
+    () => campaigns.filter((c) => c.companyId === activeCompany),
+    [campaigns, activeCompany]
+  );
+
+  const handleSaveInfluencer = async (input: InfluencerInput, existingId?: string) => {
+    const clean = sanitizeInfluencerInput(input);
+    const now = Date.now();
+    const browserSupabase = getBrowserSupabase();
+
+    if (existingId) {
+      const res = await apiJson<InfluencerRecord & { error?: string }>(
+        `/api/influencers/${encodeURIComponent(existingId)}`,
+        { method: 'PATCH', body: JSON.stringify(clean) }
+      );
+      if (res.ok && res.data) {
+        setUseRemoteDb(true);
+        const saved = res.data;
+        setInfluencers((prev) => prev.map((item) => (item.id === existingId ? saved : item)));
+        return;
+      }
+      if (!isApiUnavailable(res.status)) {
+        throw new Error(res.data?.error || 'Unable to update influencer in database.');
+      }
+
+      if (browserSupabase) {
+        const saved = await updateInfluencerBrowserSupabase(browserSupabase, existingId, clean);
+        setUseBrowserSupabase(true);
+        setInfluencers((prev) => prev.map((item) => (item.id === existingId ? saved : item)));
+        return;
+      }
+
+      setInfluencers((prev) =>
+        prev.map((item) =>
+          item.id === existingId
+            ? {
+                ...item,
+                ...clean,
+                updatedAt: now,
+              }
+            : item
+        )
+      );
+    } else {
+      const res = await apiJson<InfluencerRecord & { error?: string }>('/api/influencers', {
+        method: 'POST',
+        body: JSON.stringify(clean),
+      });
+      if (res.ok && res.data) {
+        setUseRemoteDb(true);
+        const created = res.data;
+        setInfluencers((prev) => [created, ...prev]);
+        return;
+      }
+      if (!isApiUnavailable(res.status)) {
+        throw new Error(res.data?.error || 'Unable to save influencer to database.');
+      }
+
+      if (browserSupabase) {
+        const created = await createInfluencerBrowserSupabase(browserSupabase, clean);
+        setUseBrowserSupabase(true);
+        setInfluencers((prev) => [created, ...prev]);
+        return;
+      }
+
+      const created: InfluencerRecord = {
+        id: createId('inf'),
+        ...clean,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setInfluencers((prev) => [created, ...prev]);
+    }
+  };
+
+  const handleBulkImportInfluencers = async (records: InfluencerInput[]) => {
+    const sanitized = records.map(sanitizeInfluencerInput);
+    const imported: InfluencerRecord[] = [];
+    const chunkSize = 150;
+    const browserSupabase = getBrowserSupabase();
+
+    for (let i = 0; i < sanitized.length; i += chunkSize) {
+      const chunk = sanitized.slice(i, i + chunkSize);
+      const res = await apiJson<{ records?: InfluencerRecord[]; error?: string }>(
+        '/api/influencers/import',
+        {
+          method: 'POST',
+          body: JSON.stringify({ records: chunk }),
+        }
+      );
+
+      if (res.ok && res.data?.records) {
+        setUseRemoteDb(true);
+        imported.push(...res.data.records);
+        continue;
+      }
+
+      if (isApiUnavailable(res.status)) {
+        if (browserSupabase) {
+          const directImported = await bulkImportBrowserSupabase(browserSupabase, sanitized);
+          setUseBrowserSupabase(true);
+          setInfluencers((prev) => [...directImported, ...prev]);
+          return;
+        }
+
+        const baseNow = Date.now();
+        const localCreated: InfluencerRecord[] = sanitized.map((clean, idx) => ({
+          id: createId('inf'),
+          ...clean,
+          createdAt: baseNow + (sanitized.length - idx),
+          updatedAt: baseNow,
+        }));
+        setInfluencers((prev) => [...localCreated, ...prev]);
+        return;
+      }
+
+      if (res.ok && !res.data) {
+        throw new Error('This app link is outdated — please refresh or republish the app first.');
+      }
+
+      throw new Error(res.data?.error || `Import failed (HTTP ${res.status}). Please try again.`);
+    }
+
+    if (imported.length > 0) {
+      setInfluencers((prev) => [...imported, ...prev]);
+    }
+  };
+
+  const handleDeleteInfluencer = async (record: InfluencerRecord) => {
+    const browserSupabase = getBrowserSupabase();
+    const res = await apiJson<{ deleted?: boolean }>(
+      `/api/influencers/${encodeURIComponent(record.id)}`,
+      { method: 'DELETE' }
+    );
+    if (res.ok) {
+      setUseRemoteDb(true);
+      setInfluencers((prev) => prev.filter((item) => item.id !== record.id));
+      return;
+    }
+    if (!isApiUnavailable(res.status)) return;
+
+    if (browserSupabase) {
+      await deleteInfluencerBrowserSupabase(browserSupabase, record.id);
+      setUseBrowserSupabase(true);
+    }
+
+    setInfluencers((prev) => prev.filter((item) => item.id !== record.id));
+  };
+
+  const handleQuickStatus = async (record: InfluencerRecord, status: InfluencerStatus) => {
+    const browserSupabase = getBrowserSupabase();
+    const res = await apiJson<InfluencerRecord>(
+      `/api/influencers/${encodeURIComponent(record.id)}`,
+      { method: 'PATCH', body: JSON.stringify({ status }) }
+    );
+    if (res.ok && res.data) {
+      setUseRemoteDb(true);
+      const updated = res.data;
+      setInfluencers((prev) => prev.map((item) => (item.id === record.id ? updated : item)));
+      return;
+    }
+    if (!isApiUnavailable(res.status)) return;
+
+    if (browserSupabase) {
+      const updated = await updateInfluencerBrowserSupabase(browserSupabase, record.id, { status });
+      setUseBrowserSupabase(true);
+      setInfluencers((prev) => prev.map((item) => (item.id === record.id ? updated : item)));
+      return;
+    }
+
+    const now = Date.now();
+    setInfluencers((prev) =>
+      prev.map((item) =>
+        item.id === record.id ? { ...item, status, updatedAt: now } : item
+      )
+    );
+  };
+
+  const handleUpdatePayment = async (record: InfluencerRecord, paymentStatus: PaymentStatus) => {
+    const browserSupabase = getBrowserSupabase();
+    const res = await apiJson<InfluencerRecord>(
+      `/api/influencers/${encodeURIComponent(record.id)}`,
+      { method: 'PATCH', body: JSON.stringify({ paymentStatus }) }
+    );
+    if (res.ok && res.data) {
+      setUseRemoteDb(true);
+      const updated = res.data;
+      setInfluencers((prev) => prev.map((item) => (item.id === record.id ? updated : item)));
+      return;
+    }
+    if (!isApiUnavailable(res.status)) return;
+
+    if (browserSupabase) {
+      const updated = await updateInfluencerBrowserSupabase(browserSupabase, record.id, { paymentStatus });
+      setUseBrowserSupabase(true);
+      setInfluencers((prev) => prev.map((item) => (item.id === record.id ? updated : item)));
+      return;
+    }
+
+    const now = Date.now();
+    setInfluencers((prev) =>
+      prev.map((item) =>
+        item.id === record.id ? { ...item, paymentStatus, updatedAt: now } : item
+      )
+    );
+  };
+
+  const handleCreateCampaign = async (input: CampaignInput) => {
+    const browserSupabase = getBrowserSupabase();
+    const cleanInput: CampaignInput = {
+      companyId: input.companyId,
+      title: input.title.trim().slice(0, FIELD_LIMITS.CAMPAIGN_TITLE_MAX),
+      budget: Math.max(0, Math.min(FIELD_LIMITS.BUDGET_MAX, Number(input.budget) || 0)),
+      targetReels: Math.max(
+        0,
+        Math.min(FIELD_LIMITS.TARGET_REELS_MAX, Math.round(input.targetReels) || 0)
+      ),
+      status: input.status,
+      startDate: input.startDate.slice(0, FIELD_LIMITS.DATE_MAX),
+    };
+
+    const res = await apiJson<CampaignRecord>('/api/campaigns', {
+      method: 'POST',
+      body: JSON.stringify(cleanInput),
+    });
+    if (res.ok && res.data) {
+      setUseRemoteDb(true);
+      setCampaigns((prev) => [res.data!, ...prev]);
+      return;
+    }
+    if (!isApiUnavailable(res.status)) return;
+
+    if (browserSupabase) {
+      const created = await createCampaignBrowserSupabase(browserSupabase, cleanInput);
+      setUseBrowserSupabase(true);
+      setCampaigns((prev) => [created, ...prev]);
+      return;
+    }
+
+    const now = Date.now();
+    const newCampaign: CampaignRecord = {
+      id: createId('camp'),
+      ...cleanInput,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setCampaigns((prev) => [newCampaign, ...prev]);
+  };
+
+  const handleDeleteCampaign = async (campaign: CampaignRecord) => {
+    const browserSupabase = getBrowserSupabase();
+    const res = await apiJson<{ deleted?: boolean }>(
+      `/api/campaigns/${encodeURIComponent(campaign.id)}`,
+      { method: 'DELETE' }
+    );
+    if (res.ok) {
+      setUseRemoteDb(true);
+      setCampaigns((prev) => prev.filter((item) => item.id !== campaign.id));
+      return;
+    }
+    if (!isApiUnavailable(res.status)) return;
+
+    if (browserSupabase) {
+      await deleteCampaignBrowserSupabase(browserSupabase, campaign.id);
+      setUseBrowserSupabase(true);
+    }
+
+    setCampaigns((prev) => prev.filter((item) => item.id !== campaign.id));
+  };
+
+  const handleUpdateCampaignStatus = async (
+    campaign: CampaignRecord,
+    status: CampaignStatus
+  ) => {
+    const browserSupabase = getBrowserSupabase();
+    const res = await apiJson<CampaignRecord>(
+      `/api/campaigns/${encodeURIComponent(campaign.id)}`,
+      { method: 'PATCH', body: JSON.stringify({ status }) }
+    );
+    if (res.ok && res.data) {
+      setUseRemoteDb(true);
+      const updated = res.data;
+      setCampaigns((prev) => prev.map((item) => (item.id === campaign.id ? updated : item)));
+      return;
+    }
+    if (!isApiUnavailable(res.status)) return;
+
+    if (browserSupabase) {
+      const updated = await updateCampaignStatusBrowserSupabase(browserSupabase, campaign.id, status);
+      setUseBrowserSupabase(true);
+      setCampaigns((prev) => prev.map((item) => (item.id === campaign.id ? updated : item)));
+      return;
+    }
+
+    const now = Date.now();
+    setCampaigns((prev) =>
+      prev.map((item) =>
+        item.id === campaign.id ? { ...item, status, updatedAt: now } : item
+      )
+    );
+  };
+
+  const handleClearAllData = async () => {
+    const browserSupabase = getBrowserSupabase();
+    const res = await apiJson('/api/reset', { method: 'DELETE' });
+    if (isApiUnavailable(res.status) && browserSupabase) {
+      await clearAllBrowserSupabase(browserSupabase);
+    }
+    setInfluencers([]);
+    setCampaigns([]);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.INFLUENCERS);
+      localStorage.removeItem(STORAGE_KEYS.CAMPAIGNS);
+      purgeLegacySampleStorage();
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const brand = COMPANIES[activeCompany];
+
+  return (
+    <div className={`min-h-screen flex transition-colors duration-200 ${brand.pageBgClass}`}>
+      <Sidebar
+        activeCompany={activeCompany}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onOpenHireModal={() => {
+          setEditingRecord(null);
+          setModalOpen(true);
+        }}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Workspace Header with Active Company Accent Stripe */}
+        <header
+          className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 transition-colors duration-200"
+        >
+          <div
+            className="h-1 w-full transition-colors duration-200"
+            style={{ backgroundColor: brand.accentHex }}
+          />
+          <div className="px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 md:gap-4">
+            <div className="flex items-center gap-2.5 min-w-0 order-1 lg:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Open menu"
+                className="p-2 -ml-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <div className="flex items-center gap-2 min-w-0 md:hidden">
+                <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {brand.name}
+                </span>
+              </div>
+            </div>
+
+            <div className="w-full md:w-auto order-3 md:order-2 min-w-0">
+              {/* 3-Company Switcher Toggle */}
+              <CompanySwitcher
+                activeCompany={activeCompany}
+                onChangeCompany={(id) => setActiveCompany(id)}
+                countsByCompany={countsByCompany}
+              />
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 order-2 md:order-3">
+              <button
+                type="button"
+                onClick={() => setActiveTab((prev) => (prev === 'settings' ? 'hub' : 'settings'))}
+                aria-label="Settings"
+                title="Settings"
+                aria-pressed={activeTab === 'settings'}
+                className={`p-2 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                  activeTab === 'settings'
+                    ? `${brand.subtleBgClass} ${brand.subtleTextClass} border-transparent`
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setThemeMode((prev) => (prev === 'light' ? 'dark' : 'light'))}
+                aria-label={themeMode === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+                title={themeMode === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+                className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer shrink-0"
+              >
+                {themeMode === 'light' ? (
+                  <Moon className="w-4 h-4" />
+                ) : (
+                  <Sun className="w-4 h-4 text-amber-400" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingRecord(null);
+                  setModalOpen(true);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${brand.activeButtonClass}`}
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>Hire Influencer</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Main Workspace Content */}
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1440px] w-full mx-auto space-y-6">
+          {activeTab === 'hub' && (
+            <div className="space-y-6">
+              <div className={`border rounded-xl px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors duration-200 ${brand.bannerClass}`}>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: brand.accentHex }}
+                      aria-hidden="true"
+                    />
+                    <span className={`text-xs font-semibold tracking-wide uppercase ${brand.subtleTextClass}`}>
+                      {brand.tagline}
+                    </span>
+                  </div>
+                  <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight text-balance">
+                    {brand.name} — Influencer Management Dashboard
+                  </h1>
+                  <p className="text-sm text-slate-600 dark:text-slate-300">
+                    Live record of hired influencers, deliverables, reel links, and video downloads for {brand.name}.
+                  </p>
+                </div>
+              </div>
+
+              <KpiCards
+                activeCompany={activeCompany}
+                influencers={companyInfluencers}
+                campaigns={companyCampaigns}
+              />
+
+              <InfluencerTable
+                activeCompany={activeCompany}
+                records={companyInfluencers}
+                loading={loadingData}
+                onEdit={(record) => {
+                  setEditingRecord(record);
+                  setModalOpen(true);
+                }}
+                onDelete={handleDeleteInfluencer}
+                onQuickStatus={handleQuickStatus}
+                onOpenHireModal={() => {
+                  setEditingRecord(null);
+                  setModalOpen(true);
+                }}
+                onOpenImportModal={() => setImportModalOpen(true)}
+              />
+            </div>
+          )}
+
+          {activeTab === 'campaigns' && (
+            <CampaignsView
+              activeCompany={activeCompany}
+              campaigns={companyCampaigns}
+              influencers={companyInfluencers}
+              onCreateCampaign={handleCreateCampaign}
+              onDeleteCampaign={handleDeleteCampaign}
+              onUpdateCampaignStatus={handleUpdateCampaignStatus}
+            />
+          )}
+
+          {activeTab === 'payments' && (
+            <PaymentsView
+              activeCompany={activeCompany}
+              influencers={companyInfluencers}
+              onUpdatePayment={handleUpdatePayment}
+            />
+          )}
+
+          {activeTab === 'reports' && (
+            <ReportsView
+              activeCompany={activeCompany}
+              allInfluencers={influencers}
+            />
+          )}
+
+          {activeTab === 'settings' && (
+            <SettingsView
+              activeCompany={activeCompany}
+              allInfluencers={influencers}
+              onClearAllData={handleClearAllData}
+              themeMode={themeMode}
+              onChangeThemeMode={setThemeMode}
+            />
+          )}
+        </main>
+      </div>
+
+      <InfluencerFormModal
+        isOpen={modalOpen}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingRecord(null);
+        }}
+        onSubmit={handleSaveInfluencer}
+        activeCompany={activeCompany}
+        editingRecord={editingRecord}
+        availableCampaigns={companyCampaigns.map((c) => c.title)}
+      />
+
+      <CsvImportModal
+        isOpen={importModalOpen}
+        activeCompany={activeCompany}
+        onClose={() => setImportModalOpen(false)}
+        onImport={handleBulkImportInfluencers}
+      />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <DashboardShell />
+    </ErrorBoundary>
+  );
+}

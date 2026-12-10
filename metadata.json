@@ -1,0 +1,8 @@
+{
+  "name": "Remix CreatorPulse Hub — Multi-Brand Influencer Management",
+  "description": "Live influencer hiring, deliverables, reel links, video downloads, and payout management dashboard for AI Clap Studio, CFO Yantra, and Talent Paw.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
