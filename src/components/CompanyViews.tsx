@@ -4,13 +4,16 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  KeyRound,
   Loader2,
+  Lock,
   Moon,
   Pencil,
   Plus,
   QrCode,
   Sun,
   Trash2,
+  Unlock,
   Upload,
   X,
 } from 'lucide-react';
@@ -36,6 +39,8 @@ interface CampaignsViewProps {
   activeCompany: CompanyId;
   campaigns: CampaignRecord[];
   influencers: InfluencerRecord[];
+  isEditUnlocked: boolean;
+  onRequireUnlock: (action: () => void) => void;
   onCreateCampaign: (input: CampaignInput) => Promise<void>;
   onDeleteCampaign: (campaign: CampaignRecord) => Promise<void>;
   onUpdateCampaignStatus: (campaign: CampaignRecord, status: CampaignStatus) => Promise<void>;
@@ -45,11 +50,17 @@ export const CampaignsView: React.FC<CampaignsViewProps> = ({
   activeCompany,
   campaigns,
   influencers,
+  isEditUnlocked,
+  onRequireUnlock,
   onCreateCampaign,
   onDeleteCampaign,
   onUpdateCampaignStatus,
 }) => {
   const brand = COMPANIES[activeCompany];
+  const guardEdit = (action: () => void) => {
+    if (isEditUnlocked) action();
+    else onRequireUnlock(action);
+  };
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState('');
   const [budget, setBudget] = useState('150000');
@@ -89,8 +100,8 @@ export const CampaignsView: React.FC<CampaignsViewProps> = ({
         </div>
         <button
           type="button"
-          onClick={() => setShowForm((prev) => !prev)}
-          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${brand.activeButtonClass}`}
+          onClick={() => guardEdit(() => setShowForm((prev) => !prev))}
+          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${brand.activeButtonClass}`}
         >
           <Plus className="w-4 h-4" />
           <span>{showForm ? 'Close Form' : 'New Campaign'}</span>
@@ -196,9 +207,9 @@ export const CampaignsView: React.FC<CampaignsViewProps> = ({
                     </h3>
                     <button
                       type="button"
-                      onClick={() => onDeleteCampaign(camp)}
+                      onClick={() => guardEdit(() => onDeleteCampaign(camp))}
                       aria-label={`Delete ${camp.title}`}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -236,12 +247,14 @@ export const CampaignsView: React.FC<CampaignsViewProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        onUpdateCampaignStatus(
-                          camp,
-                          camp.status === 'Active' ? 'Completed' : 'Active'
+                        guardEdit(() =>
+                          onUpdateCampaignStatus(
+                            camp,
+                            camp.status === 'Active' ? 'Completed' : 'Active'
+                          )
                         )
                       }
-                      className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                      className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
                     >
                       {camp.status === 'Active' ? 'Mark Completed' : 'Activate'}
                     </button>
@@ -259,6 +272,8 @@ export const CampaignsView: React.FC<CampaignsViewProps> = ({
 interface PaymentsViewProps {
   activeCompany: CompanyId;
   influencers: InfluencerRecord[];
+  isEditUnlocked: boolean;
+  onRequireUnlock: (action: () => void) => void;
   onUpdatePayment: (record: InfluencerRecord, paymentStatus: PaymentStatus) => Promise<void>;
   onUpdatePaymentDetails: (
     record: InfluencerRecord,
@@ -276,11 +291,17 @@ const PAYMENT_SORT_ORDER: Record<PaymentStatus, number> = {
 export const PaymentsView: React.FC<PaymentsViewProps> = ({
   activeCompany,
   influencers,
+  isEditUnlocked,
+  onRequireUnlock,
   onUpdatePayment,
   onUpdatePaymentDetails,
   onUploadQr,
 }) => {
   const brand = COMPANIES[activeCompany];
+  const guardEdit = (action: () => void) => {
+    if (isEditUnlocked) action();
+    else onRequireUnlock(action);
+  };
   const [editingInvoiceId, setEditingInvoiceId] = useState<string | null>(null);
   const [invoiceDraft, setInvoiceDraft] = useState('');
   const [savingInvoiceId, setSavingInvoiceId] = useState<string | null>(null);
@@ -310,9 +331,11 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
   );
 
   const startEditingInvoice = (rec: InfluencerRecord) => {
-    setPaymentError(null);
-    setEditingInvoiceId(rec.id);
-    setInvoiceDraft(rec.invoice || '');
+    guardEdit(() => {
+      setPaymentError(null);
+      setEditingInvoiceId(rec.id);
+      setInvoiceDraft(rec.invoice || '');
+    });
   };
 
   const commitInvoiceEdit = async (rec: InfluencerRecord) => {
@@ -334,6 +357,12 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
   };
 
   const triggerQrUpload = (rec: InfluencerRecord) => {
+    if (!isEditUnlocked) {
+      onRequireUnlock(() => {
+        setPaymentError('Edit mode unlocked — click Upload QR again to choose your image.');
+      });
+      return;
+    }
     setPaymentError(null);
     setQrTargetRecord(rec);
     qrInputRef.current?.click();
@@ -357,19 +386,21 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
     }
   };
 
-  const handleRemoveQr = async (rec: InfluencerRecord) => {
-    setUploadingQrId(rec.id);
-    setPaymentError(null);
-    try {
-      await onUpdatePaymentDetails(rec, { qrCodeUrl: '' });
-      if (previewQrRecordId === rec.id) {
-        setPreviewQrRecordId(null);
+  const handleRemoveQr = (rec: InfluencerRecord) => {
+    guardEdit(async () => {
+      setUploadingQrId(rec.id);
+      setPaymentError(null);
+      try {
+        await onUpdatePaymentDetails(rec, { qrCodeUrl: '' });
+        if (previewQrRecordId === rec.id) {
+          setPreviewQrRecordId(null);
+        }
+      } catch (err) {
+        setPaymentError(err instanceof Error ? err.message : 'Unable to remove QR code image.');
+      } finally {
+        setUploadingQrId(null);
       }
-    } catch (err) {
-      setPaymentError(err instanceof Error ? err.message : 'Unable to remove QR code image.');
-    } finally {
-      setUploadingQrId(null);
-    }
+    });
   };
 
   return (
@@ -596,10 +627,11 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
                         <select
                           aria-label={`Payment status for ${rec.name}`}
                           value={rec.paymentStatus}
-                          onChange={(e) =>
-                            onUpdatePayment(rec, e.target.value as PaymentStatus)
-                          }
-                          className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                          onChange={(e) => {
+                            const nextPayment = e.target.value as PaymentStatus;
+                            guardEdit(() => onUpdatePayment(rec, nextPayment));
+                          }}
+                          className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 cursor-pointer"
                         >
                           <option value="Pending">Pending</option>
                           <option value="Partial">Partial</option>
@@ -830,6 +862,10 @@ interface SettingsViewProps {
   onChangeThemeMode: (mode: 'light' | 'dark') => void;
   dbStatus: 'checking' | 'supabase-server' | 'supabase-browser' | 'error' | 'local-only';
   dbError: string | null;
+  isEditUnlocked: boolean;
+  onRequireUnlock: (action: () => void) => void;
+  onLockEditMode: () => void;
+  onChangeEditPin: (currentPin: string, newPin: string) => Promise<{ synced: boolean }>;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -840,17 +876,158 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onChangeThemeMode,
   dbStatus,
   dbError,
+  isEditUnlocked,
+  onRequireUnlock,
+  onLockEditMode,
+  onChangeEditPin,
 }) => {
   const brand = COMPANIES[activeCompany];
   const [confirmClear, setConfirmClear] = useState(false);
+  const [currentPinInput, setCurrentPinInput] = useState('');
+  const [newPinInput, setNewPinInput] = useState('');
+  const [savingPin, setSavingPin] = useState(false);
+  const [pinMsg, setPinMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  React.useEffect(() => {
+    if (!isEditUnlocked) {
+      setConfirmClear(false);
+    }
+  }, [isEditUnlocked]);
+
+  const handleSavePinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinMsg(null);
+    if (!currentPinInput.trim() || !newPinInput.trim()) {
+      setPinMsg({ type: 'err', text: 'Enter both current PIN and new PIN.' });
+      return;
+    }
+    if (newPinInput.trim().length < 4 || newPinInput.trim().length > 12) {
+      setPinMsg({ type: 'err', text: 'New PIN must be 4 to 12 characters long.' });
+      return;
+    }
+    setSavingPin(true);
+    try {
+      const res = await onChangeEditPin(currentPinInput.trim(), newPinInput.trim());
+      setCurrentPinInput('');
+      setNewPinInput('');
+      setPinMsg({
+        type: 'ok',
+        text: res.synced
+          ? 'Edit PIN updated and synced across all devices.'
+          : 'Edit PIN updated for this browser (run workspace_settings SQL to sync across all devices).',
+      });
+    } catch (err) {
+      setPinMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Unable to update edit PIN.',
+      });
+    } finally {
+      setSavingPin(false);
+    }
+  };
 
   return (
     <div className="space-y-6 max-w-3xl">
       <div>
         <h2 className="text-xl font-bold text-slate-900 dark:text-white">Workspace Settings</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Brand theme, light/dark appearance, data export, and workspace storage management.
+          View-only edit PIN protection, appearance, data export, and workspace storage management.
         </p>
+      </div>
+
+      {/* View-Only & Edit PIN Card */}
+      <div className={`bg-white dark:bg-slate-900 border ${brand.accentBorderClass} rounded-xl p-6 space-y-4`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+              <span>View-Only Mode &amp; Edit PIN</span>
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {isEditUnlocked
+                ? 'Edit mode is currently unlocked for this browser session. Lock anytime so viewers cannot edit or delete data.'
+                : 'Workspace is locked in View-Only mode. Anyone can view data and download videos; editing requires the admin PIN.'}
+            </p>
+          </div>
+          {isEditUnlocked ? (
+            <button
+              type="button"
+              onClick={onLockEditMode}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/50 shrink-0 cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Lock to View-Only</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onRequireUnlock(() => {})}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg shrink-0 cursor-pointer ${brand.activeButtonClass}`}
+            >
+              <Unlock className="w-3.5 h-3.5" />
+              <span>Unlock with PIN</span>
+            </button>
+          )}
+        </div>
+
+        {isEditUnlocked && (
+          <form onSubmit={handleSavePinSubmit} className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Change Admin Edit PIN
+            </p>
+            {pinMsg && (
+              <div
+                className={`p-2.5 rounded-lg text-xs font-medium border ${
+                  pinMsg.type === 'ok'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300'
+                }`}
+              >
+                {pinMsg.text}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <div>
+                <label htmlFor="pin-current" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                  Current PIN
+                </label>
+                <input
+                  id="pin-current"
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={currentPinInput}
+                  onChange={(e) => setCurrentPinInput(e.target.value)}
+                  placeholder="Current PIN"
+                  className="w-full px-3 py-2 text-xs font-mono-tabular bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+                />
+              </div>
+              <div>
+                <label htmlFor="pin-new" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                  New PIN (4–12 chars)
+                </label>
+                <input
+                  id="pin-new"
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={newPinInput}
+                  onChange={(e) => setNewPinInput(e.target.value)}
+                  placeholder="New PIN"
+                  className="w-full px-3 py-2 text-xs font-mono-tabular bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingPin}
+                className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg disabled:opacity-60 cursor-pointer ${brand.activeButtonClass}`}
+              >
+                {savingPin && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Update PIN</span>
+              </button>
+            </div>
+          </form>
+        )}
       </div>
 
       {/* Appearance & Theme Card */}
@@ -942,36 +1119,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <span>Export All Companies CSV</span>
             </button>
 
-            {confirmClear ? (
-              <div className="inline-flex items-center gap-2">
+            {isEditUnlocked && (
+              confirmClear ? (
+                <div className="inline-flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearAllData();
+                      setConfirmClear(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 rounded-lg hover:bg-rose-700 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Confirm Erase</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(false)}
+                    className="px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => {
-                    onClearAllData();
-                    setConfirmClear(false);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 rounded-lg hover:bg-rose-700"
+                  onClick={() => setConfirmClear(true)}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-950 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>Confirm Erase</span>
+                  <span>Erase All Data</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmClear(false)}
-                  className="px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700"
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmClear(true)}
-                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-950"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Erase All Data</span>
-              </button>
+              )
             )}
           </div>
         </div>

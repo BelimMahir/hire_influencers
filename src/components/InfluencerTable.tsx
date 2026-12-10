@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Instagram,
   Loader2,
+  Pencil,
   Plus,
   Search,
   Upload,
@@ -31,6 +32,8 @@ interface InfluencerTableProps {
   activeCompany: CompanyId;
   records: InfluencerRecord[];
   loading: boolean;
+  isEditUnlocked: boolean;
+  onRequireUnlock: (action: () => void) => void;
   onEdit: (record: InfluencerRecord) => void;
   onQuickStatus: (record: InfluencerRecord, status: InfluencerStatus) => Promise<void>;
   onUploadVideo: (file: File, record: InfluencerRecord) => Promise<string>;
@@ -38,7 +41,7 @@ interface InfluencerTableProps {
   onOpenImportModal: () => void;
 }
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE_OPTIONS = [10, 20, 30] as const;
 
 const STATUS_OPTIONS: InfluencerStatus[] = ['Active', 'On Going', 'Pending', 'Completed'];
 
@@ -57,6 +60,8 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
   activeCompany,
   records,
   loading,
+  isEditUnlocked,
+  onRequireUnlock,
   onEdit,
   onQuickStatus,
   onUploadVideo,
@@ -68,6 +73,7 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState<'all' | '7d' | '30d'>('all');
+  const [pageSize, setPageSize] = useState<number>(10);
   const [page, setPage] = useState(1);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -114,11 +120,11 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
     });
   }, [records, searchQuery, categoryFilter, statusFilter, dateFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRecords.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const paginatedRecords = filteredRecords.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
   );
 
   const handleCopyPhone = async (record: InfluencerRecord) => {
@@ -132,7 +138,21 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
     }
   };
 
+  const guardEdit = (action: () => void) => {
+    if (isEditUnlocked) {
+      action();
+    } else {
+      onRequireUnlock(action);
+    }
+  };
+
   const handleTriggerRowUpload = (record: InfluencerRecord) => {
+    if (!isEditUnlocked) {
+      onRequireUnlock(() => {
+        showToast(`Edit mode unlocked — click Upload Video for ${record.name} to select a file.`);
+      });
+      return;
+    }
     targetUploadRecordRef.current = record;
     rowVideoInputRef.current?.click();
   };
@@ -156,6 +176,10 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
   };
 
   const handleDownloadVideo = async (record: InfluencerRecord) => {
+    if (!record.videoDownloadUrl) {
+      handleTriggerRowUpload(record);
+      return;
+    }
     setDownloadingId(record.id);
     try {
       const mode = await downloadReelAsset(record);
@@ -182,7 +206,7 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
       anchor.click();
       document.body.removeChild(anchor);
     } else {
-      onEdit(record);
+      guardEdit(() => onEdit(record));
     }
   };
 
@@ -265,8 +289,8 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
 
           <button
             type="button"
-            onClick={onOpenImportModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
+            onClick={() => guardEdit(onOpenImportModal)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>Import CSV</span>
@@ -325,16 +349,16 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
             <button
               type="button"
-              onClick={onOpenHireModal}
-              className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${brand.activeButtonClass}`}
+              onClick={() => guardEdit(onOpenHireModal)}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${brand.activeButtonClass}`}
             >
               <Plus className="w-4 h-4" />
               <span>Hire First Influencer</span>
             </button>
             <button
               type="button"
-              onClick={onOpenImportModal}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap"
+              onClick={() => guardEdit(onOpenImportModal)}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap cursor-pointer"
             >
               <Upload className="w-4 h-4" />
               <span>Import CSV</span>
@@ -356,6 +380,7 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                   <th className="py-3 px-4">Reel Link</th>
                   <th className="py-3 px-4">Video Download</th>
                   <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Edit</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
@@ -379,7 +404,7 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                           <div className="min-w-0">
                             <button
                               type="button"
-                              onClick={() => onEdit(record)}
+                              onClick={() => guardEdit(() => onEdit(record))}
                               title="Edit influencer details"
                               className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[170px] block text-left hover:underline cursor-pointer"
                             >
@@ -510,9 +535,10 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                         <select
                           aria-label={`Status for ${record.name}`}
                           value={record.status}
-                          onChange={(e) =>
-                            onQuickStatus(record, e.target.value as InfluencerStatus)
-                          }
+                          onChange={(e) => {
+                            const nextStatus = e.target.value as InfluencerStatus;
+                            guardEdit(() => onQuickStatus(record, nextStatus));
+                          }}
                           className={`px-2.5 py-1.5 text-xs font-semibold border rounded-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-slate-900/15 dark:focus:ring-white/15 ${statusSelectClass}`}
                         >
                           {STATUS_OPTIONS.map((opt) => (
@@ -526,6 +552,20 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                           ))}
                         </select>
                       </td>
+
+                      {/* Edit Influencer Info */}
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => guardEdit(() => onEdit(record))}
+                          title={isEditUnlocked ? `Edit ${record.name}` : `Enter PIN to edit ${record.name}`}
+                          aria-label={`Edit ${record.name}`}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                          <span>Edit</span>
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -534,19 +574,20 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
           </div>
 
           {/* Pagination Footer */}
-          <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-            <span className="tabular-nums">
-              Showing {(currentPage - 1) * PAGE_SIZE + 1}–
-              {Math.min(currentPage * PAGE_SIZE, filteredRecords.length)} of{' '}
+          <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 items-center justify-items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <span className="tabular-nums sm:justify-self-start">
+              Showing {(currentPage - 1) * pageSize + 1}–
+              {Math.min(currentPage * pageSize, filteredRecords.length)} of{' '}
               {filteredRecords.length} influencers
             </span>
-            <div className="flex items-center gap-1.5">
+
+            <div className="flex items-center justify-center gap-1.5">
               <button
                 type="button"
                 disabled={currentPage <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
                 aria-label="Previous page"
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -558,7 +599,7 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                     key={pNum}
                     type="button"
                     onClick={() => setPage(pNum)}
-                    className={`w-7 h-7 rounded-lg text-xs font-semibold tabular-nums transition-colors ${
+                    className={`w-7 h-7 rounded-lg text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
                       active
                         ? brand.activeButtonClass
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -573,10 +614,30 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                 disabled={currentPage >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                 aria-label="Next page"
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
+            </div>
+
+            <div className="flex items-center gap-2 sm:justify-self-end">
+              <span>Show</span>
+              <select
+                aria-label="Rows per page"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:focus:ring-white/15"
+              >
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+              <span>entries</span>
             </div>
           </div>
         </>

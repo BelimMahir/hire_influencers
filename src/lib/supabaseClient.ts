@@ -529,4 +529,72 @@ export async function uploadQrBrowserSupabase(
   return { url: data.publicUrl, path: objectPath };
 }
 
+export async function verifyEditPinBrowserSupabase(
+  client: SupabaseClient,
+  pin: string,
+  fallbackPin: string
+): Promise<boolean> {
+  const cleanPin = pin.trim();
+  if (!cleanPin) return false;
 
+  const { data, error } = await client
+    .from('workspace_settings')
+    .select('edit_pin')
+    .eq('id', 'default')
+    .maybeSingle();
+
+  if (error) {
+    // Table not provisioned yet -> gracefully fall back
+    return cleanPin === fallbackPin;
+  }
+
+  const activePin = typeof data?.edit_pin === 'string' && data.edit_pin.trim()
+    ? data.edit_pin.trim()
+    : fallbackPin;
+  return cleanPin === activePin;
+}
+
+export async function saveEditPinBrowserSupabase(
+  client: SupabaseClient,
+  currentPin: string,
+  newPin: string,
+  fallbackPin: string
+): Promise<{ synced: boolean }> {
+  const cleanNew = newPin.trim();
+  if (cleanNew.length < 4 || cleanNew.length > 12) {
+    throw new Error('New PIN must be between 4 and 12 characters.');
+  }
+
+  const { data: existing, error: readErr } = await client
+    .from('workspace_settings')
+    .select('edit_pin')
+    .eq('id', 'default')
+    .maybeSingle();
+
+  if (readErr) {
+    if (currentPin.trim() !== fallbackPin) {
+      throw new Error('Current PIN is incorrect.');
+    }
+    return { synced: false };
+  }
+
+  const activePin = typeof existing?.edit_pin === 'string' && existing.edit_pin.trim()
+    ? existing.edit_pin.trim()
+    : fallbackPin;
+
+  if (currentPin.trim() !== activePin) {
+    throw new Error('Current PIN is incorrect.');
+  }
+
+  const { error: upsertErr } = await client.from('workspace_settings').upsert({
+    id: 'default',
+    edit_pin: cleanNew,
+    updated_at: Date.now(),
+  });
+
+  if (upsertErr) {
+    throw new Error(upsertErr.message || 'Unable to update edit PIN.');
+  }
+
+  return { synced: true };
+}

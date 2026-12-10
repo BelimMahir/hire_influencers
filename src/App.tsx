@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Menu, Moon, Plus, Settings, Sun } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Lock, Menu, Moon, Plus, Settings, Sun, Unlock } from 'lucide-react';
 import { CompanySwitcher } from './components/CompanySwitcher';
 import {
   CampaignsView,
@@ -8,6 +8,7 @@ import {
   SettingsView,
 } from './components/CompanyViews';
 import { CsvImportModal, type DatabaseStatus } from './components/CsvImportModal';
+import { EditPinModal } from './components/EditPinModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { InfluencerFormModal } from './components/InfluencerFormModal';
 import { InfluencerTable } from './components/InfluencerTable';
@@ -23,10 +24,12 @@ import {
   deleteInfluencerBrowserSupabase,
   fetchBrowserSupabaseData,
   getBrowserSupabase,
+  saveEditPinBrowserSupabase,
   updateCampaignStatusBrowserSupabase,
   updateInfluencerBrowserSupabase,
   uploadQrBrowserSupabase,
   uploadVideoBrowserSupabase,
+  verifyEditPinBrowserSupabase,
 } from './lib/supabaseClient';
 import {
   COMPANIES,
@@ -47,10 +50,23 @@ const STORAGE_KEYS = {
   INFLUENCERS: 'creatorpulse_influencers_v2',
   CAMPAIGNS: 'creatorpulse_campaigns_v2',
   THEME: 'creatorpulse_theme_v1',
+  EDIT_UNLOCKED_SESSION: 'creatorpulse_edit_unlocked_v1',
+  LOCAL_EDIT_PIN: 'creatorpulse_edit_pin_v1',
   LEGACY_INFLUENCERS: 'creatorpulse_influencers_v1',
   LEGACY_CAMPAIGNS: 'creatorpulse_campaigns_v1',
   LEGACY_SEEDED: 'creatorpulse_seeded_v1',
 } as const;
+
+function getFallbackEditPin(): string {
+  try {
+    const localPin = localStorage.getItem(STORAGE_KEYS.LOCAL_EDIT_PIN);
+    if (localPin && localPin.trim()) return localPin.trim();
+  } catch {
+    // Ignore storage errors
+  }
+  const envPin = String(import.meta.env.VITE_EDIT_PIN || '').trim();
+  return envPin || '1234';
+}
 
 type ThemeMode = 'light' | 'dark';
 
@@ -159,6 +175,15 @@ function DashboardShell() {
   const [modalOpen, setModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<InfluencerRecord | null>(null);
+  const [isEditUnlocked, setIsEditUnlocked] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(STORAGE_KEYS.EDIT_UNLOCKED_SESSION) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const pendingActionRef = useRef<(() => void) | null>(null);
 
   // Sync light/dark theme class on <html>
   useEffect(() => {
@@ -994,6 +1019,129 @@ function DashboardShell() {
     return uploadedUrl;
   };
 
+  const requireEditUnlock = (action: () => void) => {
+    if (isEditUnlocked) {
+      action();
+      return;
+    }
+    pendingActionRef.current = action;
+    setPinModalOpen(true);
+  };
+
+  const handleLockEditMode = () => {
+    setIsEditUnlocked(false);
+    setModalOpen(false);
+    setImportModalOpen(false);
+    setEditingRecord(null);
+    pendingActionRef.current = null;
+    try {
+      sessionStorage.removeItem(STORAGE_KEYS.EDIT_UNLOCKED_SESSION);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleVerifyPin = async (submittedPin: string): Promise<boolean> => {
+    const clean = submittedPin.trim();
+    const browserSupabase = getBrowserSupabase();
+    let valid = false;
+
+    if (!useBrowserSupabase) {
+      const res = await apiJson<{ valid?: boolean }>('/api/settings/pin/verify', {
+        method: 'POST',
+        body: JSON.stringify({ pin: clean }),
+      });
+      if (res.ok && res.data) {
+        valid = Boolean(res.data.valid);
+      } else if (!isApiUnavailable(res)) {
+        valid = false;
+      } else if (browserSupabase) {
+        valid = await verifyEditPinBrowserSupabase(
+          browserSupabase,
+          clean,
+          getFallbackEditPin()
+        );
+      } else {
+        valid = clean === getFallbackEditPin();
+      }
+    } else if (browserSupabase) {
+      valid = await verifyEditPinBrowserSupabase(
+        browserSupabase,
+        clean,
+        getFallbackEditPin()
+      );
+    } else {
+      valid = clean === getFallbackEditPin();
+    }
+
+    if (valid) {
+      setIsEditUnlocked(true);
+      try {
+        sessionStorage.setItem(STORAGE_KEYS.EDIT_UNLOCKED_SESSION, '1');
+      } catch {
+        // Ignore storage errors
+      }
+      setPinModalOpen(false);
+      const nextAction = pendingActionRef.current;
+      pendingActionRef.current = null;
+      nextAction?.();
+      return true;
+    }
+
+    return false;
+  };
+
+  const handleChangeEditPin = async (
+    currentPin: string,
+    newPin: string
+  ): Promise<{ synced: boolean }> => {
+    const cleanNew = newPin.trim();
+    const browserSupabase = getBrowserSupabase();
+
+    if (!useBrowserSupabase) {
+      const res = await apiJson<{ updated?: boolean; error?: string }>('/api/settings/pin', {
+        method: 'POST',
+        body: JSON.stringify({ currentPin: currentPin.trim(), newPin: cleanNew }),
+      });
+      if (res.ok && res.data?.updated) {
+        try {
+          localStorage.setItem(STORAGE_KEYS.LOCAL_EDIT_PIN, cleanNew);
+        } catch {
+          // Ignore storage errors
+        }
+        return { synced: true };
+      }
+      if (!isApiUnavailable(res)) {
+        throw new Error(res.data?.error || 'Unable to update edit PIN.');
+      }
+    }
+
+    if (browserSupabase) {
+      const result = await saveEditPinBrowserSupabase(
+        browserSupabase,
+        currentPin.trim(),
+        cleanNew,
+        getFallbackEditPin()
+      );
+      try {
+        localStorage.setItem(STORAGE_KEYS.LOCAL_EDIT_PIN, cleanNew);
+      } catch {
+        // Ignore storage errors
+      }
+      return result;
+    }
+
+    if (currentPin.trim() !== getFallbackEditPin()) {
+      throw new Error('Current PIN is incorrect.');
+    }
+    try {
+      localStorage.setItem(STORAGE_KEYS.LOCAL_EDIT_PIN, cleanNew);
+    } catch {
+      // Ignore storage errors
+    }
+    return { synced: false };
+  };
+
   const brand = COMPANIES[activeCompany];
 
   return (
@@ -1002,10 +1150,12 @@ function DashboardShell() {
         activeCompany={activeCompany}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        onOpenHireModal={() => {
-          setEditingRecord(null);
-          setModalOpen(true);
-        }}
+        onOpenHireModal={() =>
+          requireEditUnlock(() => {
+            setEditingRecord(null);
+            setModalOpen(true);
+          })
+        }
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
@@ -1047,6 +1197,40 @@ function DashboardShell() {
             <div className="flex items-center gap-2 shrink-0 order-2 md:order-3">
               <button
                 type="button"
+                onClick={() => {
+                  if (isEditUnlocked) {
+                    handleLockEditMode();
+                  } else {
+                    requireEditUnlock(() => {});
+                  }
+                }}
+                title={
+                  isEditUnlocked
+                    ? 'Edit mode unlocked — click to lock to View-Only'
+                    : 'View-Only mode — click to enter Edit PIN'
+                }
+                aria-label={isEditUnlocked ? 'Lock to View-Only mode' : 'Unlock edit mode with PIN'}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                  isEditUnlocked
+                    ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                {isEditUnlocked ? (
+                  <>
+                    <Unlock className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Edit Mode</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">View Only</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setActiveTab((prev) => (prev === 'settings' ? 'hub' : 'settings'))}
                 aria-label="Settings"
                 title="Settings"
@@ -1076,10 +1260,12 @@ function DashboardShell() {
 
               <button
                 type="button"
-                onClick={() => {
-                  setEditingRecord(null);
-                  setModalOpen(true);
-                }}
+                onClick={() =>
+                  requireEditUnlock(() => {
+                    setEditingRecord(null);
+                    setModalOpen(true);
+                  })
+                }
                 className={`inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${brand.activeButtonClass}`}
               >
                 <Plus className="w-4 h-4 shrink-0" />
@@ -1124,6 +1310,8 @@ function DashboardShell() {
                 activeCompany={activeCompany}
                 records={companyInfluencers}
                 loading={loadingData}
+                isEditUnlocked={isEditUnlocked}
+                onRequireUnlock={requireEditUnlock}
                 onEdit={(record) => {
                   setEditingRecord(record);
                   setModalOpen(true);
@@ -1146,6 +1334,8 @@ function DashboardShell() {
               activeCompany={activeCompany}
               campaigns={companyCampaigns}
               influencers={companyInfluencers}
+              isEditUnlocked={isEditUnlocked}
+              onRequireUnlock={requireEditUnlock}
               onCreateCampaign={handleCreateCampaign}
               onDeleteCampaign={handleDeleteCampaign}
               onUpdateCampaignStatus={handleUpdateCampaignStatus}
@@ -1156,6 +1346,8 @@ function DashboardShell() {
             <PaymentsView
               activeCompany={activeCompany}
               influencers={companyInfluencers}
+              isEditUnlocked={isEditUnlocked}
+              onRequireUnlock={requireEditUnlock}
               onUpdatePayment={handleUpdatePayment}
               onUpdatePaymentDetails={handleUpdatePaymentDetails}
               onUploadQr={(file, record) =>
@@ -1180,6 +1372,10 @@ function DashboardShell() {
               onChangeThemeMode={setThemeMode}
               dbStatus={dbStatus}
               dbError={dbError}
+              isEditUnlocked={isEditUnlocked}
+              onRequireUnlock={requireEditUnlock}
+              onLockEditMode={handleLockEditMode}
+              onChangeEditPin={handleChangeEditPin}
             />
           )}
         </main>
@@ -1207,6 +1403,16 @@ function DashboardShell() {
         dbError={dbError}
         onClose={() => setImportModalOpen(false)}
         onImport={handleBulkImportInfluencers}
+      />
+
+      <EditPinModal
+        isOpen={pinModalOpen}
+        activeCompany={activeCompany}
+        onClose={() => {
+          setPinModalOpen(false);
+          pendingActionRef.current = null;
+        }}
+        onVerifyPin={handleVerifyPin}
       />
     </div>
   );

@@ -810,6 +810,87 @@ async function startServer() {
     }
   });
 
+  app.post('/api/settings/pin/verify', async (req: Request, res: Response) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const submittedPin = cleanStr(body.pin, 32);
+    if (!submittedPin) {
+      return res.status(400).json({ valid: false, error: 'Please enter the edit PIN.' });
+    }
+
+    const fallbackPin = cleanStr(process.env.EDIT_PIN || process.env.VITE_EDIT_PIN, 32) || '1234';
+    const supabase = getSupabase();
+    if (!supabase) {
+      return res.json({ valid: submittedPin === fallbackPin });
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('workspace_settings')
+        .select('edit_pin')
+        .eq('id', 'default')
+        .maybeSingle();
+
+      if (error) {
+        // Table not created yet -> fall back cleanly without failing
+        return res.json({ valid: submittedPin === fallbackPin });
+      }
+
+      const activePin = cleanStr(data?.edit_pin, 32) || fallbackPin;
+      return res.json({ valid: submittedPin === activePin });
+    } catch {
+      return res.json({ valid: submittedPin === fallbackPin });
+    }
+  });
+
+  app.post('/api/settings/pin', async (req: Request, res: Response) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const currentPin = cleanStr(body.currentPin, 32);
+    const newPin = cleanStr(body.newPin, 32);
+
+    if (newPin.length < 4 || newPin.length > 12) {
+      return res.status(400).json({ error: 'New PIN must be between 4 and 12 characters.' });
+    }
+
+    const fallbackPin = cleanStr(process.env.EDIT_PIN || process.env.VITE_EDIT_PIN, 32) || '1234';
+    const supabase = getSupabase();
+    if (!supabase) {
+      return res.status(503).json({ configured: false, error: 'Database not configured' });
+    }
+
+    try {
+      const { data: existing, error: readErr } = await supabase
+        .from('workspace_settings')
+        .select('edit_pin')
+        .eq('id', 'default')
+        .maybeSingle();
+
+      if (readErr) {
+        return res.status(500).json({
+          error: 'Run the latest supabase/schema.sql (workspace_settings table) to sync custom PINs across devices.',
+        });
+      }
+
+      const activePin = cleanStr(existing?.edit_pin, 32) || fallbackPin;
+      if (currentPin !== activePin) {
+        return res.status(403).json({ error: 'Current PIN is incorrect.' });
+      }
+
+      const { error: upsertErr } = await supabase.from('workspace_settings').upsert({
+        id: 'default',
+        edit_pin: newPin,
+        updated_at: Date.now(),
+      });
+
+      if (upsertErr) {
+        return res.status(500).json({ error: upsertErr.message || 'Unable to update edit PIN.' });
+      }
+
+      return res.json({ updated: true });
+    } catch {
+      return res.status(500).json({ error: 'Unable to update edit PIN.' });
+    }
+  });
+
   app.delete('/api/reset', async (_req: Request, res: Response) => {
     const supabase = getSupabase();
     if (!supabase) {

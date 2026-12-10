@@ -137,4 +137,13 @@ create policy "Public delete payment-qr-codes"
   on storage.objects for delete
   using (bucket_id = 'payment-qr-codes');
 
+-- Workspace Edit PIN settings (allows synced View-Only / Admin Edit PIN across desktops)
+create table if not exists public.workspace_settings (
+  id text primary key,
+  edit_pin text not null default '1234',
+  updated_at bigint not null
+);
+
+alter table public.workspace_settings disable row level security;
+grant all on table public.workspace_settings to anon, authenticated, service_role;
 
