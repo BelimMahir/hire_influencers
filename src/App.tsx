@@ -128,10 +128,25 @@ function loadStoredCampaigns(): CampaignRecord[] {
   return [];
 }
 
+let serverApiUnavailable =
+  typeof window !== 'undefined' &&
+  /\.(netlify\.app|github\.io|pages\.dev)$/i.test(window.location.hostname) &&
+  Boolean(getBrowserSupabase());
+
+function isApiUnavailable(res: { status: number; data: unknown }): boolean {
+  if (res.status === 503 || res.status === 0) return true;
+  if (res.data === null || typeof res.data !== 'object') return true;
+  if (res.status === 404 && !('error' in res.data)) return true;
+  return false;
+}
+
 async function apiJson<T>(
   url: string,
   options?: RequestInit
 ): Promise<{ ok: boolean; status: number; data: T | null }> {
+  if (serverApiUnavailable) {
+    return { ok: false, status: 503, data: null };
+  }
   try {
     const res = await fetch(url, {
       headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
@@ -139,20 +154,19 @@ async function apiJson<T>(
     });
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     if (!contentType.includes('application/json')) {
+      serverApiUnavailable = true;
       return { ok: false, status: res.status, data: null };
     }
     const data = (await res.json().catch(() => null)) as T | null;
-    return { ok: res.ok, status: res.status, data };
+    const result = { ok: res.ok, status: res.status, data };
+    if (isApiUnavailable(result)) {
+      serverApiUnavailable = true;
+    }
+    return result;
   } catch {
+    serverApiUnavailable = true;
     return { ok: false, status: 0, data: null };
   }
-}
-
-function isApiUnavailable(res: { status: number; data: unknown }): boolean {
-  if (res.status === 503 || res.status === 0) return true;
-  if (res.data === null || typeof res.data !== 'object') return true;
-  if (res.status === 404 && !('error' in res.data)) return true;
-  return false;
 }
 
 function DashboardShell() {
@@ -825,7 +839,7 @@ function DashboardShell() {
     let uploadedUrl = '';
 
     // Try Express server upload first if server DB is active (or not yet known to be static)
-    if (!useBrowserSupabase) {
+    if (!useBrowserSupabase && !serverApiUnavailable) {
       try {
         const params = new URLSearchParams({
           companyId,
@@ -850,14 +864,19 @@ function DashboardShell() {
 
           if (res.ok && payload?.url) {
             uploadedUrl = payload.url;
-          } else if (res.status !== 503 && res.status !== 404) {
+          } else if (res.status === 503 || res.status === 404) {
+            serverApiUnavailable = true;
+          } else {
             throw new Error(payload?.error || 'Unable to upload video to Supabase Storage.');
           }
+        } else {
+          serverApiUnavailable = true;
         }
       } catch (err) {
         if (err instanceof Error && !/Failed to fetch|NetworkError/i.test(err.message)) {
           throw err;
         }
+        serverApiUnavailable = true;
       }
     }
 
@@ -977,7 +996,7 @@ function DashboardShell() {
     const browserSupabase = getBrowserSupabase();
     let uploadedUrl = '';
 
-    if (!useBrowserSupabase) {
+    if (!useBrowserSupabase && !serverApiUnavailable) {
       try {
         const params = new URLSearchParams({
           companyId,
@@ -1002,14 +1021,19 @@ function DashboardShell() {
 
           if (res.ok && payload?.url) {
             uploadedUrl = payload.url;
-          } else if (res.status !== 503 && res.status !== 404) {
+          } else if (res.status === 503 || res.status === 404) {
+            serverApiUnavailable = true;
+          } else {
             throw new Error(payload?.error || 'Unable to upload QR code image.');
           }
+        } else {
+          serverApiUnavailable = true;
         }
       } catch (err) {
         if (err instanceof Error && !/Failed to fetch|NetworkError/i.test(err.message)) {
           throw err;
         }
+        serverApiUnavailable = true;
       }
     }
 
