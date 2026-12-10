@@ -419,9 +419,12 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                           <div className="min-w-0">
                             <button
                               type="button"
+                              disabled={!isEditUnlocked}
                               onClick={() => guardEdit(() => onEdit(record))}
-                              title="Edit influencer details"
-                              className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[170px] block text-left hover:underline cursor-pointer"
+                              title={isEditUnlocked ? 'Edit influencer details' : 'View-Only mode — unlock Edit Mode to edit'}
+                              className={`font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[170px] block text-left ${
+                                isEditUnlocked ? 'hover:underline cursor-pointer' : 'cursor-default'
+                              }`}
                             >
                               {record.name}
                             </button>
@@ -493,8 +496,16 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                       <td className="py-3 px-4 whitespace-nowrap">
                         <button
                           type="button"
+                          disabled={!isEditUnlocked && !record.reelLink?.trim()}
                           onClick={() => handleOpenReelLink(record)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
+                          title={
+                            record.reelLink?.trim()
+                              ? 'Open reel link'
+                              : isEditUnlocked
+                              ? 'Add reel link'
+                              : 'View-Only mode — unlock Edit Mode to add link'
+                          }
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-slate-50 dark:disabled:hover:bg-slate-800"
                         >
                           <ExternalLink className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                           <span>{record.reelLink ? 'View Link' : 'Add Link'}</span>
@@ -525,10 +536,11 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                             </button>
                             <button
                               type="button"
+                              disabled={!isEditUnlocked}
                               onClick={() => handleTriggerRowUpload(record)}
-                              title="Replace uploaded video"
+                              title={isEditUnlocked ? 'Replace uploaded video' : 'View-Only mode — unlock Edit Mode to replace video'}
                               aria-label={`Replace video for ${record.name}`}
-                              className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition-colors cursor-pointer"
+                              className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:border-transparent"
                             >
                               <Upload className="w-3.5 h-3.5" />
                             </button>
@@ -536,8 +548,10 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                         ) : (
                           <button
                             type="button"
+                            disabled={!isEditUnlocked}
                             onClick={() => handleTriggerRowUpload(record)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+                            title={isEditUnlocked ? `Upload video for ${record.name}` : 'View-Only mode — unlock Edit Mode to upload video'}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-white dark:disabled:hover:bg-slate-800"
                           >
                             <Upload className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                             <span>Upload Video</span>
@@ -572,9 +586,10 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                         ) : (
                           <button
                             type="button"
+                            disabled={!isEditUnlocked}
                             onClick={() => guardEdit(() => onEdit(record))}
-                            title={isEditUnlocked ? 'Add partnership ad code' : 'Enter PIN to add ad code'}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg hover:text-slate-800 dark:hover:text-slate-200 hover:border-slate-400 dark:hover:border-slate-600 transition-colors cursor-pointer"
+                            title={isEditUnlocked ? 'Add partnership ad code' : 'View-Only mode — unlock Edit Mode to add ad code'}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg hover:text-slate-800 dark:hover:text-slate-200 hover:border-slate-400 dark:hover:border-slate-600 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:text-slate-500 disabled:hover:border-slate-300"
                           >
                             <Plus className="w-3 h-3" />
                             <span>Add Code</span>
@@ -586,12 +601,14 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                       <td className="py-3 px-4 whitespace-nowrap">
                         <select
                           aria-label={`Status for ${record.name}`}
+                          disabled={!isEditUnlocked}
                           value={record.status}
+                          title={isEditUnlocked ? `Change status for ${record.name}` : 'View-Only mode — unlock Edit Mode to change status'}
                           onChange={(e) => {
                             const nextStatus = e.target.value as InfluencerStatus;
                             guardEdit(() => onQuickStatus(record, nextStatus));
                           }}
-                          className={`px-2.5 py-1.5 text-xs font-semibold border rounded-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-slate-900/15 dark:focus:ring-white/15 ${statusSelectClass}`}
+                          className={`px-2.5 py-1.5 text-xs font-semibold border rounded-lg cursor-pointer disabled:cursor-not-allowed disabled:opacity-80 focus:outline-none focus:ring-2 focus:ring-slate-900/15 dark:focus:ring-white/15 ${statusSelectClass}`}
                         >
                           {STATUS_OPTIONS.map((opt) => (
                             <option
@@ -609,10 +626,11 @@ export const InfluencerTable: React.FC<InfluencerTableProps> = ({
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <button
                           type="button"
+                          disabled={!isEditUnlocked}
                           onClick={() => guardEdit(() => onEdit(record))}
-                          title={isEditUnlocked ? `Edit ${record.name}` : `Enter PIN to edit ${record.name}`}
+                          title={isEditUnlocked ? `Edit ${record.name}` : 'Disabled in View-Only mode — unlock Edit Mode to edit'}
                           aria-label={`Edit ${record.name}`}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-white dark:disabled:hover:bg-slate-800 disabled:hover:text-slate-700 dark:disabled:hover:text-slate-200"
                         >
                           <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                           <span>Edit</span>

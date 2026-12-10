@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Settings, Sun, Unlock } from 'lucide-react';
+import { Lock, Menu, Moon, PanelLeftOpen, Plus, Settings, Sun, Unlock } from 'lucide-react';
 import { CompanySwitcher } from './components/CompanySwitcher';
 import {
   CampaignsView,
@@ -1188,7 +1188,7 @@ function DashboardShell() {
             style={{ backgroundColor: brand.accentHex }}
           />
           <div className="px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2.5 xl:gap-4">
-            <div className="flex items-center gap-2.5 min-w-0 order-1">
+            <div className={`flex items-center gap-2.5 min-w-0 order-1 ${desktopSidebarOpen ? 'xl:hidden' : ''}`}>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
@@ -1197,19 +1197,17 @@ function DashboardShell() {
               >
                 <Menu className="w-5 h-5" />
               </button>
-              <button
-                type="button"
-                onClick={() => setDesktopSidebarOpen((prev) => !prev)}
-                title={desktopSidebarOpen ? 'Close sidebar' : 'Open sidebar'}
-                aria-label={desktopSidebarOpen ? 'Close sidebar' : 'Open sidebar'}
-                className="hidden lg:inline-flex p-2 -ml-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white shrink-0 cursor-pointer transition-colors"
-              >
-                {desktopSidebarOpen ? (
-                  <PanelLeftClose className="w-4 h-4" />
-                ) : (
+              {!desktopSidebarOpen && (
+                <button
+                  type="button"
+                  onClick={() => setDesktopSidebarOpen(true)}
+                  title="Open sidebar"
+                  aria-label="Open sidebar"
+                  className="hidden lg:inline-flex p-2 -ml-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white shrink-0 cursor-pointer transition-colors"
+                >
                   <PanelLeftOpen className="w-4 h-4" />
-                )}
-              </button>
+                </button>
+              )}
               <div className="flex items-center gap-2 min-w-0 xl:hidden">
                 <span
                   className="w-2.5 h-2.5 rounded-full shrink-0 hidden lg:inline-block"
