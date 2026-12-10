@@ -610,7 +610,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 ? 'Connected to Supabase PostgreSQL — all changes and CSV imports sync across devices.'
                 : dbStatus === 'error'
                 ? `Supabase connection error: ${dbError || 'Check table permissions/schema.'}`
-                : 'Local browser storage only — configure Supabase environment variables so records sync across devices.'}
+                : 'Local browser storage only — add VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY in Netlify (without Secret flag) and redeploy with Clear cache and deploy site.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">

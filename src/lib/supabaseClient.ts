@@ -56,15 +56,44 @@ interface CampaignDbRow {
 let cachedClient: SupabaseClient | null = null;
 let cachedKey = '';
 
-export function getBrowserSupabase(): SupabaseClient | null {
+function readBrowserSupabaseEnv(): { url: string; key: string } {
   const url = (import.meta.env.VITE_SUPABASE_URL || '').trim();
   const key = (
     import.meta.env.VITE_SUPABASE_ANON_KEY ||
     import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    import.meta.env.VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
+    import.meta.env.VITE_SUPABASE_KEY ||
     ''
   ).trim();
+  return { url, key };
+}
 
+export function getBrowserSupabaseDiagnostics(): {
+  hasUrl: boolean;
+  hasKey: boolean;
+  invalidUrl: boolean;
+} {
+  const { url, key } = readBrowserSupabaseEnv();
+  const hasUrl = Boolean(url);
+  const hasKey = Boolean(key);
+  let invalidUrl = false;
+  if (hasUrl) {
+    try {
+      const parsed = new URL(url);
+      invalidUrl = parsed.protocol !== 'https:' && parsed.protocol !== 'http:';
+    } catch {
+      invalidUrl = true;
+    }
+  }
+  return { hasUrl, hasKey, invalidUrl };
+}
+
+export function getBrowserSupabase(): SupabaseClient | null {
+  const { url, key } = readBrowserSupabaseEnv();
   if (!url || !key) return null;
+  const { invalidUrl } = getBrowserSupabaseDiagnostics();
+  if (invalidUrl) return null;
+
   const sig = `${url}|${key.slice(0, 12)}`;
   if (!cachedClient || cachedKey !== sig) {
     cachedClient = createClient(url, key, {

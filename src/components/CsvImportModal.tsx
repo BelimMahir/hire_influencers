@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Loader2, Upload, X } from 'lucide-react';
 import { COMPANIES, COMPANY_ORDER, CompanyId, InfluencerInput } from '../types/influencer';
+import { getBrowserSupabaseDiagnostics } from '../lib/supabaseClient';
 import { downloadCsvImportTemplate, parseInfluencerCsvText } from '../utils/csvImport';
 import { formatINR } from '../utils/formatters';
 
@@ -138,15 +139,27 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
               </div>
             </div>
           ) : (
-            <div className="p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-              <div className="space-y-0.5">
-                <p className="font-semibold">Local Browser Only — Supabase Not Connected on This URL</p>
-                <p>
-                  Add <code className="font-mono-tabular">VITE_SUPABASE_URL</code> &amp; <code className="font-mono-tabular">VITE_SUPABASE_ANON_KEY</code> in Netlify (or <code className="font-mono-tabular">SUPABASE_URL</code> &amp; <code className="font-mono-tabular">SUPABASE_SERVICE_ROLE_KEY</code> in AI Studio Secrets) and redeploy so CSV rows sync to the shared database.
-                </p>
-              </div>
-            </div>
+            (() => {
+              const diag = getBrowserSupabaseDiagnostics();
+              const missingList = [
+                !diag.hasUrl ? 'VITE_SUPABASE_URL' : diag.invalidUrl ? 'valid https:// VITE_SUPABASE_URL' : null,
+                !diag.hasKey ? 'VITE_SUPABASE_ANON_KEY' : null,
+              ].filter(Boolean);
+              return (
+                <div className="p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="font-semibold">Local Browser Only — Supabase Not Connected on This URL</p>
+                    <p>
+                      {missingList.length > 0
+                        ? `Missing in this build: ${missingList.join(' & ')}. `
+                        : ''}
+                      Add <code className="font-mono-tabular">VITE_SUPABASE_URL</code> &amp; <code className="font-mono-tabular">VITE_SUPABASE_ANON_KEY</code> in Netlify (with Secret unchecked &amp; All scopes) and trigger <strong>Clear cache and deploy site</strong>.
+                    </p>
+                  </div>
+                </div>
+              );
+            })()
           )}
 
           {errorMsg && (
