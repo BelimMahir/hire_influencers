@@ -78,9 +78,28 @@ export const InfluencerFormModal: React.FC<InfluencerFormModalProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const qrInputRef = useRef<HTMLInputElement | null>(null);
+  const wasOpenRef = useRef(false);
+  const lastEditIdRef = useRef<string | null>(null);
+  const latestDefaultCampaignRef = useRef(availableCampaigns[0] || '');
+  latestDefaultCampaignRef.current = availableCampaigns[0] || '';
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      lastEditIdRef.current = null;
+      return;
+    }
+
+    const currentEditId = editingRecord?.id ?? null;
+    const justOpened = !wasOpenRef.current;
+    const recordChanged = currentEditId !== lastEditIdRef.current;
+    if (!justOpened && !recordChanged) {
+      return;
+    }
+
+    wasOpenRef.current = true;
+    lastEditIdRef.current = currentEditId;
+
     setErrorMsg('');
     setUploadedFileName('');
     setUploadingVideo(false);
@@ -117,13 +136,13 @@ export const InfluencerFormModal: React.FC<InfluencerFormModalProps> = ({
       setVideoDownloadUrl('');
       setStatus('Active');
       setPaymentStatus('Pending');
-      setCampaignName(availableCampaigns[0] || '');
+      setCampaignName(latestDefaultCampaignRef.current);
       setInvoice('');
       setAdCode('');
       setQrCodeUrl('');
       setNotes('');
     }
-  }, [isOpen, editingRecord, activeCompany, availableCampaigns]);
+  }, [isOpen, editingRecord, activeCompany]);
 
   if (!isOpen) return null;
 

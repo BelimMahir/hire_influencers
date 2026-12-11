@@ -378,6 +378,11 @@ function DashboardShell() {
     [campaigns, activeCompany]
   );
 
+  const availableCampaignTitles = useMemo(
+    () => companyCampaigns.map((c) => c.title),
+    [companyCampaigns]
+  );
+
   const handleSaveInfluencer = async (input: InfluencerInput, existingId?: string) => {
     const clean = sanitizeInfluencerInput(input);
     const now = Date.now();
@@ -1451,7 +1456,7 @@ function DashboardShell() {
         onUploadQr={handleUploadQrFile}
         activeCompany={activeCompany}
         editingRecord={editingRecord}
-        availableCampaigns={companyCampaigns.map((c) => c.title)}
+        availableCampaigns={availableCampaignTitles}
       />
 
       <CsvImportModal
