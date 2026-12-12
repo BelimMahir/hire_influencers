@@ -3,7 +3,9 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Copy,
   Download,
+  ExternalLink,
   KeyRound,
   Loader2,
   Lock,
@@ -11,6 +13,7 @@ import {
   Pencil,
   Plus,
   QrCode,
+  RotateCcw,
   Sun,
   Trash2,
   Unlock,
@@ -866,6 +869,10 @@ interface SettingsViewProps {
   onRequireUnlock: (action: () => void) => void;
   onLockEditMode: () => void;
   onChangeEditPin: (currentPin: string, newPin: string) => Promise<{ synced: boolean }>;
+  isDemoMode: boolean;
+  onEnterDemoMode: () => void;
+  onExitDemoMode: () => void;
+  onResetDemoData: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -880,13 +887,33 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onRequireUnlock,
   onLockEditMode,
   onChangeEditPin,
+  isDemoMode,
+  onEnterDemoMode,
+  onExitDemoMode,
+  onResetDemoData,
 }) => {
   const brand = COMPANIES[activeCompany];
   const [confirmClear, setConfirmClear] = useState(false);
+  const [copiedDemoUrl, setCopiedDemoUrl] = useState(false);
   const [currentPinInput, setCurrentPinInput] = useState('');
   const [newPinInput, setNewPinInput] = useState('');
   const [savingPin, setSavingPin] = useState(false);
   const [pinMsg, setPinMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const demoShareUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}?demo=true`
+      : '/?demo=true';
+
+  const handleCopyDemoUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(demoShareUrl);
+      setCopiedDemoUrl(true);
+      setTimeout(() => setCopiedDemoUrl(false), 1800);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
 
   React.useEffect(() => {
     if (!isEditUnlocked) {
@@ -933,6 +960,79 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <p className="text-sm text-slate-500 dark:text-slate-400">
           View-only edit PIN protection, appearance, data export, and workspace storage management.
         </p>
+      </div>
+
+      {/* Shareable Demo Dashboard Card */}
+      <div className={`bg-white dark:bg-slate-900 border ${brand.accentBorderClass} rounded-xl p-6 space-y-4`}>
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <ExternalLink className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+              <span>Resume &amp; Portfolio Demo Dashboard</span>
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+              Share this isolated demo link on your resume or with recruiters. It loads realistic sample creators &amp; campaigns across all 3 brands without exposing or modifying your live Supabase database.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isDemoMode ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onResetDemoData}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Sample Data</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onExitDemoMode}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg cursor-pointer ${brand.activeButtonClass}`}
+                >
+                  <span>Exit Demo</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={onEnterDemoMode}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg cursor-pointer ${brand.activeButtonClass}`}
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Open Demo Dashboard</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+          <input
+            type="text"
+            readOnly
+            value={demoShareUrl}
+            aria-label="Shareable demo dashboard URL"
+            onFocus={(e) => e.currentTarget.select()}
+            className="flex-1 px-3 py-2 text-xs font-mono-tabular bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleCopyDemoUrl}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0 cursor-pointer"
+          >
+            {copiedDemoUrl ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                <span>Copied Demo Link</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy Demo Link</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* View-Only & Edit PIN Card */}
@@ -1101,7 +1201,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="space-y-1">
             <p className="text-sm font-semibold text-slate-900 dark:text-white">Workspace Storage</p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {dbStatus === 'supabase-server' || dbStatus === 'supabase-browser'
+              {isDemoMode
+                ? 'Interactive Demo Mode — running on isolated sample data (zero live database changes).'
+                : dbStatus === 'supabase-server' || dbStatus === 'supabase-browser'
                 ? 'Connected to Supabase PostgreSQL — all changes and CSV imports sync across devices.'
                 : dbStatus === 'error'
                 ? `Supabase connection error: ${dbError || 'Check table permissions/schema.'}`

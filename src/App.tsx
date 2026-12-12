@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, Menu, Moon, PanelLeftOpen, Plus, Settings, Sun, Unlock } from 'lucide-react';
+import { Lock, Menu, Moon, PanelLeftOpen, Plus, RotateCcw, Settings, Sparkles, Sun, Unlock } from 'lucide-react';
 import { CompanySwitcher } from './components/CompanySwitcher';
 import {
   CampaignsView,
@@ -14,6 +14,7 @@ import { InfluencerFormModal } from './components/InfluencerFormModal';
 import { InfluencerTable } from './components/InfluencerTable';
 import { KpiCards } from './components/KpiCards';
 import { Sidebar } from './components/Sidebar';
+import { createDemoCampaigns, createDemoInfluencers } from './data/demoData';
 import {
   bulkImportBrowserSupabase,
   clearAllBrowserSupabase,
@@ -169,7 +170,19 @@ async function apiJson<T>(
   }
 }
 
+function detectDemoFromUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('demo') === '1' || params.get('demo') === 'true') return true;
+    return window.location.hash.toLowerCase() === '#demo';
+  } catch {
+    return false;
+  }
+}
+
 function DashboardShell() {
+  const [isDemoMode, setIsDemoMode] = useState<boolean>(() => detectDemoFromUrl());
   const [activeCompany, setActiveCompany] = useState<CompanyId>('ai-clap-studio');
   const [activeTab, setActiveTab] = useState<SidebarTab>('hub');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -183,21 +196,24 @@ function DashboardShell() {
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadStoredTheme());
 
   const [influencers, setInfluencers] = useState<InfluencerRecord[]>(() =>
-    loadStoredInfluencers()
+    detectDemoFromUrl() ? createDemoInfluencers() : loadStoredInfluencers()
   );
   const [campaigns, setCampaigns] = useState<CampaignRecord[]>(() =>
-    loadStoredCampaigns()
+    detectDemoFromUrl() ? createDemoCampaigns() : loadStoredCampaigns()
   );
-  const [loadingData, setLoadingData] = useState(true);
+  const [loadingData, setLoadingData] = useState<boolean>(() => !detectDemoFromUrl());
   const [useRemoteDb, setUseRemoteDb] = useState(false);
   const [useBrowserSupabase, setUseBrowserSupabase] = useState(false);
-  const [dbStatus, setDbStatus] = useState<DatabaseStatus>('checking');
+  const [dbStatus, setDbStatus] = useState<DatabaseStatus>(() =>
+    detectDemoFromUrl() ? 'local-only' : 'checking'
+  );
   const [dbError, setDbError] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<InfluencerRecord | null>(null);
   const [isEditUnlocked, setIsEditUnlocked] = useState<boolean>(() => {
+    if (detectDemoFromUrl()) return true;
     try {
       return sessionStorage.getItem(STORAGE_KEYS.EDIT_UNLOCKED_SESSION) === '1';
     } catch {
@@ -206,6 +222,8 @@ function DashboardShell() {
   });
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const pendingActionRef = useRef<(() => void) | null>(null);
+  const pauseSyncRef = useRef(false);
+  pauseSyncRef.current = modalOpen || importModalOpen || pinModalOpen;
 
   // Sync light/dark theme class on <html>
   useEffect(() => {
@@ -232,6 +250,10 @@ function DashboardShell() {
 
   // Sync from Supabase API (or direct browser Supabase on static hosts) on mount, focus, visibility, and every 5s
   useEffect(() => {
+    if (isDemoMode) {
+      setLoadingData(false);
+      return;
+    }
     let active = true;
     let inFlight = false;
     let permissionBlocked = false;
@@ -305,7 +327,7 @@ function DashboardShell() {
     syncFromRemote();
 
     const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !pauseSyncRef.current) {
         permissionBlocked = false;
         syncFromRemote();
       }
@@ -315,7 +337,7 @@ function DashboardShell() {
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     const intervalId = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && !permissionBlocked) {
+      if (document.visibilityState === 'visible' && !permissionBlocked && !pauseSyncRef.current) {
         syncFromRemote();
       }
     }, 5000);
@@ -326,28 +348,30 @@ function DashboardShell() {
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       window.clearInterval(intervalId);
     };
-  }, []);
+  }, [isDemoMode]);
 
-  // Persist local backup cache
+  // Persist local backup cache (never overwrite live cache while in Demo Mode)
   useEffect(() => {
+    if (isDemoMode) return;
     try {
       localStorage.setItem(STORAGE_KEYS.INFLUENCERS, JSON.stringify(influencers));
     } catch {
       // Ignore storage quota errors
     }
-  }, [influencers]);
+  }, [influencers, isDemoMode]);
 
   useEffect(() => {
+    if (isDemoMode) return;
     try {
       localStorage.setItem(STORAGE_KEYS.CAMPAIGNS, JSON.stringify(campaigns));
     } catch {
       // Ignore storage quota errors
     }
-  }, [campaigns]);
+  }, [campaigns, isDemoMode]);
 
   // Cross-tab live sync via storage event when using local fallback
   useEffect(() => {
-    if (useRemoteDb || useBrowserSupabase) return;
+    if (isDemoMode || useRemoteDb || useBrowserSupabase) return;
     const handleStorage = (e: StorageEvent) => {
       if (e.key === STORAGE_KEYS.INFLUENCERS && e.newValue) {
         try {
@@ -383,9 +407,83 @@ function DashboardShell() {
     [companyCampaigns]
   );
 
+  const handleEnterDemoMode = () => {
+    if (typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('demo', 'true');
+        window.history.replaceState({}, '', url.toString());
+      } catch {
+        // Ignore history errors
+      }
+    }
+    setModalOpen(false);
+    setImportModalOpen(false);
+    setEditingRecord(null);
+    setIsDemoMode(true);
+    setUseRemoteDb(false);
+    setUseBrowserSupabase(false);
+    setDbStatus('local-only');
+    setDbError(null);
+    setLoadingData(false);
+    setInfluencers(createDemoInfluencers());
+    setCampaigns(createDemoCampaigns());
+    setIsEditUnlocked(true);
+    setActiveTab('hub');
+  };
+
+  const handleExitDemoMode = () => {
+    if (typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('demo');
+        if (url.hash.toLowerCase() === '#demo') url.hash = '';
+        window.history.replaceState({}, '', url.toString());
+      } catch {
+        // Ignore history errors
+      }
+    }
+    setModalOpen(false);
+    setImportModalOpen(false);
+    setEditingRecord(null);
+    setIsDemoMode(false);
+    setLoadingData(true);
+    setDbStatus('checking');
+    setDbError(null);
+    setInfluencers(loadStoredInfluencers());
+    setCampaigns(loadStoredCampaigns());
+    try {
+      setIsEditUnlocked(sessionStorage.getItem(STORAGE_KEYS.EDIT_UNLOCKED_SESSION) === '1');
+    } catch {
+      setIsEditUnlocked(false);
+    }
+    setActiveTab('hub');
+  };
+
+  const handleResetDemoData = () => {
+    if (!isDemoMode) return;
+    setInfluencers(createDemoInfluencers());
+    setCampaigns(createDemoCampaigns());
+  };
+
   const handleSaveInfluencer = async (input: InfluencerInput, existingId?: string) => {
     const clean = sanitizeInfluencerInput(input);
     const now = Date.now();
+
+    if (isDemoMode) {
+      if (existingId) {
+        setInfluencers((prev) =>
+          prev.map((item) => (item.id === existingId ? { ...item, ...clean, updatedAt: now } : item))
+        );
+      } else {
+        setInfluencers((prev) => [
+          { id: createId('demo_inf'), ...clean, createdAt: now, updatedAt: now },
+          ...prev,
+        ]);
+      }
+      return;
+    }
+
     const browserSupabase = getBrowserSupabase();
 
     if (existingId) {
@@ -483,6 +581,19 @@ function DashboardShell() {
 
   const handleBulkImportInfluencers = async (records: InfluencerInput[]) => {
     const sanitized = records.map(sanitizeInfluencerInput);
+
+    if (isDemoMode) {
+      const baseNow = Date.now();
+      const demoCreated: InfluencerRecord[] = sanitized.map((clean, idx) => ({
+        id: createId('demo_inf'),
+        ...clean,
+        createdAt: baseNow + (sanitized.length - idx),
+        updatedAt: baseNow,
+      }));
+      setInfluencers((prev) => [...demoCreated, ...prev]);
+      return;
+    }
+
     const imported: InfluencerRecord[] = [];
     const chunkSize = 150;
     const browserSupabase = getBrowserSupabase();
@@ -545,6 +656,10 @@ function DashboardShell() {
   };
 
   const handleDeleteInfluencer = async (record: InfluencerRecord) => {
+    if (isDemoMode) {
+      setInfluencers((prev) => prev.filter((item) => item.id !== record.id));
+      return;
+    }
     const browserSupabase = getBrowserSupabase();
     const res = await apiJson<{ deleted?: boolean; error?: string }>(
       `/api/influencers/${encodeURIComponent(record.id)}`,
@@ -580,6 +695,13 @@ function DashboardShell() {
   };
 
   const handleQuickStatus = async (record: InfluencerRecord, status: InfluencerStatus) => {
+    if (isDemoMode) {
+      const now = Date.now();
+      setInfluencers((prev) =>
+        prev.map((item) => (item.id === record.id ? { ...item, status, updatedAt: now } : item))
+      );
+      return;
+    }
     const browserSupabase = getBrowserSupabase();
     const res = await apiJson<InfluencerRecord & { error?: string }>(
       `/api/influencers/${encodeURIComponent(record.id)}`,
@@ -623,6 +745,15 @@ function DashboardShell() {
   };
 
   const handleUpdatePayment = async (record: InfluencerRecord, paymentStatus: PaymentStatus) => {
+    if (isDemoMode) {
+      const now = Date.now();
+      setInfluencers((prev) =>
+        prev.map((item) =>
+          item.id === record.id ? { ...item, paymentStatus, updatedAt: now } : item
+        )
+      );
+      return;
+    }
     const browserSupabase = getBrowserSupabase();
     const res = await apiJson<InfluencerRecord & { error?: string }>(
       `/api/influencers/${encodeURIComponent(record.id)}`,
@@ -679,6 +810,15 @@ function DashboardShell() {
       startDate: input.startDate.slice(0, FIELD_LIMITS.DATE_MAX),
     };
 
+    if (isDemoMode) {
+      const now = Date.now();
+      setCampaigns((prev) => [
+        { id: createId('demo_camp'), ...cleanInput, createdAt: now, updatedAt: now },
+        ...prev,
+      ]);
+      return;
+    }
+
     const res = await apiJson<CampaignRecord & { error?: string }>('/api/campaigns', {
       method: 'POST',
       body: JSON.stringify(cleanInput),
@@ -722,6 +862,10 @@ function DashboardShell() {
   };
 
   const handleDeleteCampaign = async (campaign: CampaignRecord) => {
+    if (isDemoMode) {
+      setCampaigns((prev) => prev.filter((item) => item.id !== campaign.id));
+      return;
+    }
     const browserSupabase = getBrowserSupabase();
     const res = await apiJson<{ deleted?: boolean; error?: string }>(
       `/api/campaigns/${encodeURIComponent(campaign.id)}`,
@@ -760,6 +904,13 @@ function DashboardShell() {
     campaign: CampaignRecord,
     status: CampaignStatus
   ) => {
+    if (isDemoMode) {
+      const now = Date.now();
+      setCampaigns((prev) =>
+        prev.map((item) => (item.id === campaign.id ? { ...item, status, updatedAt: now } : item))
+      );
+      return;
+    }
     const browserSupabase = getBrowserSupabase();
     const res = await apiJson<CampaignRecord & { error?: string }>(
       `/api/campaigns/${encodeURIComponent(campaign.id)}`,
@@ -803,6 +954,11 @@ function DashboardShell() {
   };
 
   const handleClearAllData = async () => {
+    if (isDemoMode) {
+      setInfluencers([]);
+      setCampaigns([]);
+      return;
+    }
     const browserSupabase = getBrowserSupabase();
     const res = await apiJson<{ error?: string }>('/api/reset', { method: 'DELETE' });
     if (isApiUnavailable(res) && browserSupabase) {
@@ -838,6 +994,19 @@ function DashboardShell() {
   ): Promise<string> => {
     if (file.size > 50 * 1024 * 1024) {
       throw new Error('Video file must be 50 MB or smaller.');
+    }
+
+    if (isDemoMode) {
+      const demoUrl = URL.createObjectURL(file);
+      if (recordId) {
+        const now = Date.now();
+        setInfluencers((prev) =>
+          prev.map((item) =>
+            item.id === recordId ? { ...item, videoDownloadUrl: demoUrl, updatedAt: now } : item
+          )
+        );
+      }
+      return demoUrl;
     }
 
     const browserSupabase = getBrowserSupabase();
@@ -941,6 +1110,16 @@ function DashboardShell() {
       cleanPatch.qrCodeUrl = patch.qrCodeUrl.trim();
     }
 
+    if (isDemoMode) {
+      const now = Date.now();
+      setInfluencers((prev) =>
+        prev.map((item) =>
+          item.id === record.id ? { ...item, ...cleanPatch, updatedAt: now } : item
+        )
+      );
+      return;
+    }
+
     const browserSupabase = getBrowserSupabase();
     const res = await apiJson<InfluencerRecord & { error?: string }>(
       `/api/influencers/${encodeURIComponent(record.id)}`,
@@ -996,6 +1175,19 @@ function DashboardShell() {
   ): Promise<string> => {
     if (file.size > 10 * 1024 * 1024) {
       throw new Error('QR code image must be 10 MB or smaller.');
+    }
+
+    if (isDemoMode) {
+      const demoQrUrl = await compressQrImageToDataUrl(file);
+      if (recordId) {
+        const now = Date.now();
+        setInfluencers((prev) =>
+          prev.map((item) =>
+            item.id === recordId ? { ...item, qrCodeUrl: demoQrUrl, updatedAt: now } : item
+          )
+        );
+      }
+      return demoQrUrl;
     }
 
     const browserSupabase = getBrowserSupabase();
@@ -1088,6 +1280,17 @@ function DashboardShell() {
 
   const handleVerifyPin = async (submittedPin: string): Promise<boolean> => {
     const clean = submittedPin.trim();
+    if (isDemoMode) {
+      if (clean === '1234') {
+        setIsEditUnlocked(true);
+        setPinModalOpen(false);
+        const nextAction = pendingActionRef.current;
+        pendingActionRef.current = null;
+        nextAction?.();
+        return true;
+      }
+      return false;
+    }
     const browserSupabase = getBrowserSupabase();
     let valid = false;
 
@@ -1140,6 +1343,12 @@ function DashboardShell() {
     currentPin: string,
     newPin: string
   ): Promise<{ synced: boolean }> => {
+    if (isDemoMode) {
+      if (currentPin.trim() !== '1234') {
+        throw new Error('In Demo Mode, current PIN is 1234.');
+      }
+      return { synced: false };
+    }
     const cleanNew = newPin.trim();
     const browserSupabase = getBrowserSupabase();
 
@@ -1340,6 +1549,34 @@ function DashboardShell() {
 
         {/* Main Workspace Content */}
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1440px] w-full mx-auto space-y-6">
+          {isDemoMode && (
+            <div className="bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <p className="text-xs font-medium text-amber-900 dark:text-amber-200">
+                  <span className="font-bold">Interactive Demo Dashboard:</span> Sample data only — test creating, editing, importing CSV, and payments freely without touching live records.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleResetDemoData}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200 bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-lg hover:bg-amber-100/70 dark:hover:bg-amber-900/40 cursor-pointer transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Demo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExitDemoMode}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg cursor-pointer transition-colors"
+                >
+                  <span>Exit Demo</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {activeTab === 'hub' && (
             <div className="space-y-6">
               <div className={`border rounded-xl px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors duration-200 ${brand.bannerClass}`}>
@@ -1439,25 +1676,32 @@ function DashboardShell() {
               onRequireUnlock={requireEditUnlock}
               onLockEditMode={handleLockEditMode}
               onChangeEditPin={handleChangeEditPin}
+              isDemoMode={isDemoMode}
+              onEnterDemoMode={handleEnterDemoMode}
+              onExitDemoMode={handleExitDemoMode}
+              onResetDemoData={handleResetDemoData}
             />
           )}
         </main>
       </div>
 
-      <InfluencerFormModal
-        isOpen={modalOpen}
-        onClose={() => {
-          setModalOpen(false);
-          setEditingRecord(null);
-        }}
-        onSubmit={handleSaveInfluencer}
-        onDelete={handleDeleteInfluencer}
-        onUploadVideo={handleUploadVideoFile}
-        onUploadQr={handleUploadQrFile}
-        activeCompany={activeCompany}
-        editingRecord={editingRecord}
-        availableCampaigns={availableCampaignTitles}
-      />
+      {modalOpen && (
+        <InfluencerFormModal
+          key={editingRecord?.id ?? `new-${activeCompany}`}
+          isOpen={modalOpen}
+          onClose={() => {
+            setModalOpen(false);
+            setEditingRecord(null);
+          }}
+          onSubmit={handleSaveInfluencer}
+          onDelete={handleDeleteInfluencer}
+          onUploadVideo={handleUploadVideoFile}
+          onUploadQr={handleUploadQrFile}
+          activeCompany={activeCompany}
+          editingRecord={editingRecord}
+          availableCampaigns={availableCampaignTitles}
+        />
+      )}
 
       <CsvImportModal
         isOpen={importModalOpen}

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { CheckCircle2, Loader2, QrCode, Trash2, Upload, X } from 'lucide-react';
 import {
   COMPANIES,
@@ -53,96 +53,54 @@ export const InfluencerFormModal: React.FC<InfluencerFormModalProps> = ({
   editingRecord,
   availableCampaigns,
 }) => {
-  const [companyId, setCompanyId] = useState<CompanyId>(activeCompany);
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('Lifestyle');
-  const [instagramId, setInstagramId] = useState('');
-  const [phone, setPhone] = useState('');
-  const [price, setPrice] = useState('18000');
-  const [reelsCount, setReelsCount] = useState('3');
-  const [postsCount, setPostsCount] = useState('1');
-  const [reelLink, setReelLink] = useState('');
-  const [videoDownloadUrl, setVideoDownloadUrl] = useState('');
+  const defaultCategory =
+    activeCompany === 'cfo-yantra'
+      ? 'Finance'
+      : activeCompany === 'ai-clap-studio'
+      ? 'Tech & AI'
+      : 'Lifestyle';
+
+  const [companyId, setCompanyId] = useState<CompanyId>(() =>
+    editingRecord ? editingRecord.companyId : activeCompany
+  );
+  const [name, setName] = useState(() => editingRecord?.name ?? '');
+  const [category, setCategory] = useState(() => editingRecord?.category ?? defaultCategory);
+  const [instagramId, setInstagramId] = useState(() => editingRecord?.instagramId ?? '');
+  const [phone, setPhone] = useState(() =>
+    editingRecord ? formatPlainAccountOrPhone(editingRecord.phone) : '+91 '
+  );
+  const [price, setPrice] = useState(() =>
+    editingRecord ? String(editingRecord.price) : '20000'
+  );
+  const [reelsCount, setReelsCount] = useState(() =>
+    editingRecord ? String(editingRecord.reelsCount) : '4'
+  );
+  const [postsCount, setPostsCount] = useState(() =>
+    editingRecord ? String(editingRecord.postsCount) : '1'
+  );
+  const [reelLink, setReelLink] = useState(() => editingRecord?.reelLink ?? '');
+  const [videoDownloadUrl, setVideoDownloadUrl] = useState(
+    () => editingRecord?.videoDownloadUrl ?? ''
+  );
   const [uploadedFileName, setUploadedFileName] = useState('');
   const [uploadingVideo, setUploadingVideo] = useState(false);
-  const [status, setStatus] = useState<InfluencerStatus>('Active');
-  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('Pending');
-  const [campaignName, setCampaignName] = useState('');
-  const [invoice, setInvoice] = useState('');
-  const [adCode, setAdCode] = useState('');
-  const [qrCodeUrl, setQrCodeUrl] = useState('');
+  const [status, setStatus] = useState<InfluencerStatus>(() => editingRecord?.status ?? 'Active');
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>(
+    () => editingRecord?.paymentStatus ?? 'Pending'
+  );
+  const [campaignName, setCampaignName] = useState(
+    () => editingRecord?.campaignName ?? (availableCampaigns[0] || '')
+  );
+  const [invoice, setInvoice] = useState(() => editingRecord?.invoice || '');
+  const [adCode, setAdCode] = useState(() => editingRecord?.adCode || '');
+  const [qrCodeUrl, setQrCodeUrl] = useState(() => editingRecord?.qrCodeUrl || '');
   const [uploadingQr, setUploadingQr] = useState(false);
-  const [notes, setNotes] = useState('');
+  const [notes, setNotes] = useState(() => editingRecord?.notes ?? '');
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const qrInputRef = useRef<HTMLInputElement | null>(null);
-  const wasOpenRef = useRef(false);
-  const lastEditIdRef = useRef<string | null>(null);
-  const latestDefaultCampaignRef = useRef(availableCampaigns[0] || '');
-  latestDefaultCampaignRef.current = availableCampaigns[0] || '';
-
-  useEffect(() => {
-    if (!isOpen) {
-      wasOpenRef.current = false;
-      lastEditIdRef.current = null;
-      return;
-    }
-
-    const currentEditId = editingRecord?.id ?? null;
-    const justOpened = !wasOpenRef.current;
-    const recordChanged = currentEditId !== lastEditIdRef.current;
-    if (!justOpened && !recordChanged) {
-      return;
-    }
-
-    wasOpenRef.current = true;
-    lastEditIdRef.current = currentEditId;
-
-    setErrorMsg('');
-    setUploadedFileName('');
-    setUploadingVideo(false);
-    setUploadingQr(false);
-    setConfirmDelete(false);
-    if (editingRecord) {
-      setCompanyId(editingRecord.companyId);
-      setName(editingRecord.name);
-      setCategory(editingRecord.category);
-      setInstagramId(editingRecord.instagramId);
-      setPhone(formatPlainAccountOrPhone(editingRecord.phone));
-      setPrice(String(editingRecord.price));
-      setReelsCount(String(editingRecord.reelsCount));
-      setPostsCount(String(editingRecord.postsCount));
-      setReelLink(editingRecord.reelLink);
-      setVideoDownloadUrl(editingRecord.videoDownloadUrl);
-      setStatus(editingRecord.status);
-      setPaymentStatus(editingRecord.paymentStatus);
-      setCampaignName(editingRecord.campaignName);
-      setInvoice(editingRecord.invoice || '');
-      setAdCode(editingRecord.adCode || '');
-      setQrCodeUrl(editingRecord.qrCodeUrl || '');
-      setNotes(editingRecord.notes);
-    } else {
-      setCompanyId(activeCompany);
-      setName('');
-      setCategory(activeCompany === 'cfo-yantra' ? 'Finance' : activeCompany === 'ai-clap-studio' ? 'Tech & AI' : 'Lifestyle');
-      setInstagramId('');
-      setPhone('+91 ');
-      setPrice('20000');
-      setReelsCount('4');
-      setPostsCount('1');
-      setReelLink('');
-      setVideoDownloadUrl('');
-      setStatus('Active');
-      setPaymentStatus('Pending');
-      setCampaignName(latestDefaultCampaignRef.current);
-      setInvoice('');
-      setAdCode('');
-      setQrCodeUrl('');
-      setNotes('');
-    }
-  }, [isOpen, editingRecord, activeCompany]);
 
   if (!isOpen) return null;
 
