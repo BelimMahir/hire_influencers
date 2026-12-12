@@ -221,6 +221,7 @@ function DashboardShell() {
     }
   });
   const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [pinModalMode, setPinModalMode] = useState<'unlock-edit' | 'exit-demo'>('unlock-edit');
   const pendingActionRef = useRef<(() => void) | null>(null);
   const pauseSyncRef = useRef(false);
   pauseSyncRef.current = modalOpen || importModalOpen || pinModalOpen;
@@ -432,7 +433,7 @@ function DashboardShell() {
     setActiveTab('hub');
   };
 
-  const handleExitDemoMode = () => {
+  const performExitDemoMode = () => {
     if (typeof window !== 'undefined') {
       try {
         const url = new URL(window.location.href);
@@ -458,6 +459,12 @@ function DashboardShell() {
       setIsEditUnlocked(false);
     }
     setActiveTab('hub');
+  };
+
+  const handleRequestExitDemoMode = () => {
+    setPinModalMode('exit-demo');
+    pendingActionRef.current = performExitDemoMode;
+    setPinModalOpen(true);
   };
 
   const handleResetDemoData = () => {
@@ -1261,6 +1268,7 @@ function DashboardShell() {
       action();
       return;
     }
+    setPinModalMode('unlock-edit');
     pendingActionRef.current = action;
     setPinModalOpen(true);
   };
@@ -1280,7 +1288,7 @@ function DashboardShell() {
 
   const handleVerifyPin = async (submittedPin: string): Promise<boolean> => {
     const clean = submittedPin.trim();
-    if (isDemoMode) {
+    if (isDemoMode && pinModalMode === 'unlock-edit') {
       if (clean === '1234') {
         setIsEditUnlocked(true);
         setPinModalOpen(false);
@@ -1323,13 +1331,17 @@ function DashboardShell() {
     }
 
     if (valid) {
-      setIsEditUnlocked(true);
-      try {
-        sessionStorage.setItem(STORAGE_KEYS.EDIT_UNLOCKED_SESSION, '1');
-      } catch {
-        // Ignore storage errors
+      const isExitingDemo = pinModalMode === 'exit-demo';
+      if (!isExitingDemo) {
+        setIsEditUnlocked(true);
+        try {
+          sessionStorage.setItem(STORAGE_KEYS.EDIT_UNLOCKED_SESSION, '1');
+        } catch {
+          // Ignore storage errors
+        }
       }
       setPinModalOpen(false);
+      setPinModalMode('unlock-edit');
       const nextAction = pendingActionRef.current;
       pendingActionRef.current = null;
       nextAction?.();
@@ -1568,7 +1580,7 @@ function DashboardShell() {
                 </button>
                 <button
                   type="button"
-                  onClick={handleExitDemoMode}
+                  onClick={handleRequestExitDemoMode}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg cursor-pointer transition-colors"
                 >
                   <span>Exit Demo</span>
@@ -1678,7 +1690,7 @@ function DashboardShell() {
               onChangeEditPin={handleChangeEditPin}
               isDemoMode={isDemoMode}
               onEnterDemoMode={handleEnterDemoMode}
-              onExitDemoMode={handleExitDemoMode}
+              onExitDemoMode={handleRequestExitDemoMode}
               onResetDemoData={handleResetDemoData}
             />
           )}
@@ -1715,8 +1727,10 @@ function DashboardShell() {
       <EditPinModal
         isOpen={pinModalOpen}
         activeCompany={activeCompany}
+        mode={pinModalMode}
         onClose={() => {
           setPinModalOpen(false);
+          setPinModalMode('unlock-edit');
           pendingActionRef.current = null;
         }}
         onVerifyPin={handleVerifyPin}

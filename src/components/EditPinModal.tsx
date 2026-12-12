@@ -5,6 +5,7 @@ import { COMPANIES, CompanyId } from '../types/influencer';
 interface EditPinModalProps {
   isOpen: boolean;
   activeCompany: CompanyId;
+  mode?: 'unlock-edit' | 'exit-demo';
   onClose: () => void;
   onVerifyPin: (pin: string) => Promise<boolean>;
 }
@@ -12,9 +13,11 @@ interface EditPinModalProps {
 export const EditPinModal: React.FC<EditPinModalProps> = ({
   isOpen,
   activeCompany,
+  mode = 'unlock-edit',
   onClose,
   onVerifyPin,
 }) => {
+  const isExitDemo = mode === 'exit-demo';
   const brand = COMPANIES[activeCompany];
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
@@ -45,7 +48,11 @@ export const EditPinModal: React.FC<EditPinModalProps> = ({
     try {
       const ok = await onVerifyPin(trimmed);
       if (!ok) {
-        setErrorMsg('Incorrect PIN. Only the authorized admin can edit or delete data.');
+        setErrorMsg(
+          isExitDemo
+            ? 'Incorrect PIN. Only the authorized admin can exit demo mode.'
+            : 'Incorrect PIN. Only the authorized admin can edit or delete data.'
+        );
         setPin('');
       }
     } catch (err) {
@@ -74,10 +81,10 @@ export const EditPinModal: React.FC<EditPinModalProps> = ({
             </div>
             <div>
               <h2 id="edit-pin-modal-title" className="text-base font-semibold text-slate-900 dark:text-white">
-                Enter Edit PIN
+                {isExitDemo ? 'Exit Demo Mode' : 'Enter Edit PIN'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                View-Only protection active
+                {isExitDemo ? 'Live workspace protection' : 'View-Only protection active'}
               </p>
             </div>
           </div>
@@ -93,7 +100,9 @@ export const EditPinModal: React.FC<EditPinModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-            Anyone can view records and download videos. Enter the admin PIN to unlock editing, uploads, and changes for this session.
+            {isExitDemo
+              ? 'Enter the admin PIN to leave the demo dashboard and switch back to the live workspace.'
+              : 'Anyone can view records and download videos. Enter the admin PIN to unlock editing, uploads, and changes for this session.'}
           </p>
 
           {errorMsg && (
@@ -148,7 +157,7 @@ export const EditPinModal: React.FC<EditPinModalProps> = ({
               className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg disabled:opacity-60 cursor-pointer ${brand.activeButtonClass}`}
             >
               {verifying && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>Unlock Editing</span>
+              <span>{isExitDemo ? 'Exit to Live Workspace' : 'Unlock Editing'}</span>
             </button>
           </div>
         </form>
