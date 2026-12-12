@@ -213,7 +213,7 @@ function DashboardShell() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<InfluencerRecord | null>(null);
   const [isEditUnlocked, setIsEditUnlocked] = useState<boolean>(() => {
-    if (detectDemoFromUrl()) return true;
+    if (detectDemoFromUrl()) return false;
     try {
       return sessionStorage.getItem(STORAGE_KEYS.EDIT_UNLOCKED_SESSION) === '1';
     } catch {
@@ -429,7 +429,7 @@ function DashboardShell() {
     setLoadingData(false);
     setInfluencers(createDemoInfluencers());
     setCampaigns(createDemoCampaigns());
-    setIsEditUnlocked(true);
+    setIsEditUnlocked(false);
     setActiveTab('hub');
   };
 
@@ -1513,20 +1513,22 @@ function DashboardShell() {
                 )}
               </button>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab((prev) => (prev === 'settings' ? 'hub' : 'settings'))}
-                aria-label="Settings"
-                title="Settings"
-                aria-pressed={activeTab === 'settings'}
-                className={`p-2 rounded-lg border transition-colors cursor-pointer shrink-0 ${
-                  activeTab === 'settings'
-                    ? `${brand.subtleBgClass} ${brand.subtleTextClass} border-transparent`
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
-                }`}
-              >
-                <Settings className="w-4 h-4" />
-              </button>
+              {!isDemoMode && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab((prev) => (prev === 'settings' ? 'hub' : 'settings'))}
+                  aria-label="Settings"
+                  title="Settings"
+                  aria-pressed={activeTab === 'settings'}
+                  className={`p-2 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                    activeTab === 'settings'
+                      ? `${brand.subtleBgClass} ${brand.subtleTextClass} border-transparent`
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1566,10 +1568,32 @@ function DashboardShell() {
               <div className="flex items-center gap-2.5 min-w-0">
                 <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 <p className="text-xs font-medium text-amber-900 dark:text-amber-200">
-                  <span className="font-bold">Interactive Demo Dashboard:</span> Sample data only — test creating, editing, importing CSV, and payments freely without touching live records.
+                  <span className="font-bold">Interactive Demo Dashboard:</span>{' '}
+                  {isEditUnlocked ? (
+                    <>
+                      Edit Mode is unlocked (sample data only) — test creating, editing, importing CSV, and payments freely without touching live records.
+                    </>
+                  ) : (
+                    <>
+                      Demo is in View-Only mode. To edit or add data, open{' '}
+                      <span className="font-semibold">Edit Mode</span> via the top{' '}
+                      <span className="font-semibold">View Only</span> button using Demo PIN{' '}
+                      <span className="font-mono-tabular font-bold">1234</span>.
+                    </>
+                  )}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                {!isEditUnlocked && (
+                  <button
+                    type="button"
+                    onClick={() => requireEditUnlock(() => {})}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg cursor-pointer transition-colors ${brand.activeButtonClass}`}
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    <span>Unlock Edit Mode</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleResetDemoData}
@@ -1675,7 +1699,7 @@ function DashboardShell() {
             />
           )}
 
-          {activeTab === 'settings' && (
+          {activeTab === 'settings' && !isDemoMode && (
             <SettingsView
               activeCompany={activeCompany}
               allInfluencers={influencers}
@@ -1728,6 +1752,7 @@ function DashboardShell() {
         isOpen={pinModalOpen}
         activeCompany={activeCompany}
         mode={pinModalMode}
+        demoHint={isDemoMode && pinModalMode === 'unlock-edit'}
         onClose={() => {
           setPinModalOpen(false);
           setPinModalMode('unlock-edit');

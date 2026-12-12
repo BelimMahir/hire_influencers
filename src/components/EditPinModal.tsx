@@ -6,6 +6,7 @@ interface EditPinModalProps {
   isOpen: boolean;
   activeCompany: CompanyId;
   mode?: 'unlock-edit' | 'exit-demo';
+  demoHint?: boolean;
   onClose: () => void;
   onVerifyPin: (pin: string) => Promise<boolean>;
 }
@@ -14,6 +15,7 @@ export const EditPinModal: React.FC<EditPinModalProps> = ({
   isOpen,
   activeCompany,
   mode = 'unlock-edit',
+  demoHint = false,
   onClose,
   onVerifyPin,
 }) => {
@@ -104,6 +106,13 @@ export const EditPinModal: React.FC<EditPinModalProps> = ({
               ? 'Enter the admin PIN to leave the demo dashboard and switch back to the live workspace.'
               : 'Anyone can view records and download videos. Enter the admin PIN to unlock editing, uploads, and changes for this session.'}
           </p>
+
+          {demoHint && !isExitDemo && (
+            <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+              <span className="font-semibold">Demo Mode Hint:</span> Enter Demo PIN{' '}
+              <span className="font-mono-tabular font-bold">1234</span> to unlock Edit Mode and test adding or editing data.
+            </div>
+          )}
 
           {errorMsg && (
             <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-xs font-medium text-rose-700 dark:text-rose-300">
