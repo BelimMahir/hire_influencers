@@ -54,6 +54,8 @@ const STORAGE_KEYS = {
   SIDEBAR_OPEN: 'creatorpulse_sidebar_open_v1',
   EDIT_UNLOCKED_SESSION: 'creatorpulse_edit_unlocked_v1',
   LOCAL_EDIT_PIN: 'creatorpulse_edit_pin_v1',
+  LIVE_ACCESS: 'creatorpulse_live_access_v1',
+  DEMO_LOCKED: 'creatorpulse_demo_locked_v1',
   LEGACY_INFLUENCERS: 'creatorpulse_influencers_v1',
   LEGACY_CAMPAIGNS: 'creatorpulse_campaigns_v1',
   LEGACY_SEEDED: 'creatorpulse_seeded_v1',
@@ -181,8 +183,25 @@ function detectDemoFromUrl(): boolean {
   }
 }
 
+function shouldStartInDemoMode(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    if (detectDemoFromUrl()) {
+      localStorage.setItem(STORAGE_KEYS.DEMO_LOCKED, '1');
+      return true;
+    }
+    if (localStorage.getItem(STORAGE_KEYS.DEMO_LOCKED) === '1') {
+      return true;
+    }
+    return localStorage.getItem(STORAGE_KEYS.LIVE_ACCESS) !== '1';
+  } catch {
+    return true;
+  }
+}
+
 function DashboardShell() {
-  const [isDemoMode, setIsDemoMode] = useState<boolean>(() => detectDemoFromUrl());
+  const [initialDemo] = useState<boolean>(() => shouldStartInDemoMode());
+  const [isDemoMode, setIsDemoMode] = useState<boolean>(initialDemo);
   const [activeCompany, setActiveCompany] = useState<CompanyId>('ai-clap-studio');
   const [activeTab, setActiveTab] = useState<SidebarTab>('hub');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -196,16 +215,16 @@ function DashboardShell() {
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadStoredTheme());
 
   const [influencers, setInfluencers] = useState<InfluencerRecord[]>(() =>
-    detectDemoFromUrl() ? createDemoInfluencers() : loadStoredInfluencers()
+    initialDemo ? createDemoInfluencers() : loadStoredInfluencers()
   );
   const [campaigns, setCampaigns] = useState<CampaignRecord[]>(() =>
-    detectDemoFromUrl() ? createDemoCampaigns() : loadStoredCampaigns()
+    initialDemo ? createDemoCampaigns() : loadStoredCampaigns()
   );
-  const [loadingData, setLoadingData] = useState<boolean>(() => !detectDemoFromUrl());
+  const [loadingData, setLoadingData] = useState<boolean>(() => !initialDemo);
   const [useRemoteDb, setUseRemoteDb] = useState(false);
   const [useBrowserSupabase, setUseBrowserSupabase] = useState(false);
   const [dbStatus, setDbStatus] = useState<DatabaseStatus>(() =>
-    detectDemoFromUrl() ? 'local-only' : 'checking'
+    initialDemo ? 'local-only' : 'checking'
   );
   const [dbError, setDbError] = useState<string | null>(null);
 
@@ -213,7 +232,7 @@ function DashboardShell() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<InfluencerRecord | null>(null);
   const [isEditUnlocked, setIsEditUnlocked] = useState<boolean>(() => {
-    if (detectDemoFromUrl()) return false;
+    if (initialDemo) return false;
     try {
       return sessionStorage.getItem(STORAGE_KEYS.EDIT_UNLOCKED_SESSION) === '1';
     } catch {
@@ -409,6 +428,11 @@ function DashboardShell() {
   );
 
   const handleEnterDemoMode = () => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.DEMO_LOCKED, '1');
+    } catch {
+      // Ignore storage errors
+    }
     if (typeof window !== 'undefined') {
       try {
         const url = new URL(window.location.href);
@@ -434,6 +458,12 @@ function DashboardShell() {
   };
 
   const performExitDemoMode = () => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.LIVE_ACCESS, '1');
+      localStorage.removeItem(STORAGE_KEYS.DEMO_LOCKED);
+    } catch {
+      // Ignore storage errors
+    }
     if (typeof window !== 'undefined') {
       try {
         const url = new URL(window.location.href);
@@ -1607,6 +1637,7 @@ function DashboardShell() {
                   onClick={handleRequestExitDemoMode}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg cursor-pointer transition-colors"
                 >
+                  <Lock className="w-3.5 h-3.5" />
                   <span>Exit Demo</span>
                 </button>
               </div>
