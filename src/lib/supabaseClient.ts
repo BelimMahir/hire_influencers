@@ -598,6 +598,11 @@ export async function saveEditPinBrowserSupabase(
   });
 
   if (upsertErr) {
+    if (/row-level security|42501|permission/i.test(upsertErr.message || '')) {
+      throw new Error(
+        'Supabase permission blocked saving PIN. Run the workspace_settings SQL (disable RLS & grant permissions) in Supabase SQL Editor.'
+      );
+    }
     throw new Error(upsertErr.message || 'Unable to update edit PIN.');
   }
 
